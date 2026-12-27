@@ -104,6 +104,8 @@ dialog label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
       <div class="row">
         <button class="ghost" id="installBtn">Install app</button>
         <button class="ghost" id="notifBtn">Enable notifications</button>
+        <button class="ghost" id="backupBtn">Backup identity + chats</button>
+        <button class="ghost" id="restoreBtn">Restore from backup</button>
         <button class="ghost" id="renameBtn">Display name</button>
         <button class="danger" id="resetBtn">Reset identity</button>
       </div>
@@ -299,6 +301,35 @@ function renderNotifBtn(){const b=$('notifBtn');
   b.textContent=Notification.permission==='granted'?'Notifications on ✓':
     Notification.permission==='denied'?'Notifications blocked in browser settings':'Enable notifications';}
 $('notifBtn').onclick=async()=>{if('Notification' in window){await Notification.requestPermission();renderNotifBtn()}};
+async function backupKey(pass,salt){
+  const base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+$('backupBtn').onclick=async()=>{
+  const pass=prompt('Choose a backup passphrase (you will need it to restore — there is no reset):');
+  if(!pass)return;
+  if(pass!==prompt('Repeat the passphrase:')){alert('Passphrases do not match.');return}
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=JSON.stringify({v:1,me,contacts});
+  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},await backupKey(pass,salt),enc.encode(data));
+  const code='nocturne-backup1.'+b64u(enc.encode(JSON.stringify({salt:b64u(salt),iv:b64u(iv),ct:b64u(ct)})));
+  try{await navigator.clipboard.writeText(code)}catch(e){}
+  if(navigator.share){try{await navigator.share({title:'Nocturne backup',text:code})}catch(e){}}
+  prompt('Backup copied. Save it somewhere safe (notes/password manager). Anyone with this code + passphrase IS you:',code);
+};
+$('restoreBtn').onclick=async()=>{
+  const code=prompt('Paste your nocturne-backup1.… code:');if(!code)return;
+  const pass=prompt('Backup passphrase:');if(!pass)return;
+  try{
+    const o=JSON.parse(dec.decode(ub64u(code.trim().replace(/^nocturne-backup1\./,''))));
+    const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64u(o.iv)},await backupKey(pass,ub64u(o.salt)),ub64u(o.ct));
+    const data=JSON.parse(dec.decode(pt));
+    if(!data.me||!data.me.id)throw new Error('bad backup');
+    if(!confirm('Restore identity '+data.me.id+' and replace chats on this device?'))return;
+    store.set('me',data.me);store.set('contacts',data.contacts||{});
+    alert('Identity restored. Reloading…');location.reload();
+  }catch(e){alert('Restore failed — wrong passphrase or damaged backup code.')}
+};
 $('renameBtn').onclick=()=>{const n=prompt('Display name:',me.name);if(n){me.name=n;store.set('me',me);renderMe()}};
 $('resetBtn').onclick=()=>{if(confirm('Reset identity? Your current ID, contacts and chats on this device will be erased.')){
   localStorage.removeItem('nocturne.me');localStorage.removeItem('nocturne.contacts');location.reload()}};
@@ -330,7 +361,7 @@ $('installBtn').onclick=async()=>{
     :'To install Nocturne:\n\nChrome/Edge: use the install icon in the address bar, or menu ⋮ → "Install Nocturne".\n\nIf you already installed it, this button does nothing more.');
 };
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
-(async()=>{await ensureIdentity();renderMe();renderNotifBtn();prune();renderContacts();renderChat();updateTitle();connect()})();
+(async()=>{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});await ensureIdentity();renderMe();renderNotifBtn();prune();renderContacts();renderChat();updateTitle();connect()})();
 </script>
 </body>
 </html>
