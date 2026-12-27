@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/nocturne-core",
+    "crates/nocturne-relay",
+    "crates/nocturne-cli",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT OR Apache-2.0"
