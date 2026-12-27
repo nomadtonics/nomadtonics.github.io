@@ -150,3 +150,4 @@ input,button{height:44px}
 }
 .screen.scroll .topbar{position:sticky;top:0;z-index:20;background:rgba(11,14,26,.92);backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.08)}
 .screen.scroll .topbar .back{font-size:22px;padding:6px 14px;border-radius:999px}
+.timer-banner{margin:8px 14px 0;padding:8px 12px;border-radius:10px;background:rgba(91,108,255,.16);border:1px solid rgba(91,108,255,.35);font-size:13px;text-align:center}

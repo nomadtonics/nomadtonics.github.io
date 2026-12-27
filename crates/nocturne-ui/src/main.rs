@@ -94,6 +94,10 @@ fn load_contacts() -> Vec<Contact> {
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
 }
+fn timer_label(secs: u64) -> &'static str {
+    match secs { 300 => "5 min", 3600 => "1 hour", 86400 => "1 day", 604800 => "1 week", _ => "off" }
+}
+
 fn default_disappear() -> u64 {
     get("nocturne.rust.default_disappear").and_then(|v| v.parse().ok()).unwrap_or(0)
 }
@@ -340,6 +344,20 @@ fn App() -> impl IntoView {
                         }
                     }
                 }
+                // Live disappearing-messages sweep.
+                set_contacts.update(|list| {
+                    let now = now_ms();
+                    let mut changed = false;
+                    for c in list.iter_mut() {
+                        if c.disappear_secs > 0 {
+                            let cutoff = now - (c.disappear_secs as f64) * 1000.0;
+                            let before = c.messages.len();
+                            c.messages.retain(|m| m.ts >= cutoff);
+                            changed |= c.messages.len() != before;
+                        }
+                    }
+                    if changed { save_contacts(list); }
+                });
                 gloo_timers_sleep().await;
             }
         });
@@ -574,7 +592,10 @@ fn App() -> impl IntoView {
                         else if let Some(g) = &c.group_name { format!("👥 {g}") }
                         else { c.bundle.display_name.clone() }
                     }).unwrap_or_default()}</b>
-                    <span class="conn">"🔒 PQE"</span>
+                    <span class="conn">{move || {
+                        let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
+                        if secs > 0 { format!("🔒 PQE · ⏳ {}", timer_label(secs)) } else { "🔒 PQE".to_string() }
+                    }}</span>
                     <button class="ghost" style="border:0;font-size:20px" on:click=move |_| set_show_options.set(true)>"⋮"</button>
                 </div>
                 {move || contacts.get().is_empty().then(|| view! {
@@ -582,6 +603,12 @@ fn App() -> impl IntoView {
                         <h2>"Nocturne"</h2>
                         <p>"Post-quantum encrypted. No phone, no email."<br/>"Select a chat, or tap ＋ to start one."</p></div>
                     })}
+                {move || {
+                    let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
+                    (secs > 0 && !contacts.get().is_empty()).then(|| view! {
+                        <div class="timer-banner">"⏳ Disappearing messages on — messages delete after "{timer_label(secs)}</div>
+                    })
+                }}
                 <div id="msgs" class:hidden=move || contacts.get().is_empty()>
                     {move || contacts.get().get(active.get()).map(|contact| {
                         contact.messages.iter().map(|m| view! {
