@@ -112,3 +112,7 @@ input,button{height:44px}
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-thumb{background:#2a3050;border-radius:99px}
 ::-webkit-scrollbar-track{background:transparent}
+.profile-head{text-align:center;padding-top:26px}
+.profile-photo{position:relative;width:124px;height:124px;margin:0 auto;border-radius:50%;display:grid;place-items:center;font-size:58px;background:linear-gradient(135deg,#3b2d6e,#1c2140);border:3px solid rgba(167,139,250,.55);cursor:pointer;overflow:visible}
+.profile-photo img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.photo-badge{position:absolute;right:2px;bottom:2px;width:34px;height:34px;border-radius:50%;background:#7c5cff;display:grid;place-items:center;font-size:16px;border:2px solid #0a0d1c}

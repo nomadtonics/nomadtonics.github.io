@@ -479,9 +479,26 @@ fn App() -> impl IntoView {
 
             // ---------- Profile & settings ----------
             <section class="screen scroll" class:hidden=move || tab.get() != "profile" || in_chat.get()>
-                <div class="card" style="text-align:center">
-                    <div class="avatar big">{move || avatar.get()}</div>
-                    <h2 style="margin:8px 0 2px">{move || my_name.get()}</h2>
+                <div class="card profile-head">
+                    <label class="profile-photo" title="Change photo">
+                        {move || {
+                            let a = avatar.get();
+                            if a.starts_with("data:") {
+                                view! { <img src=a alt="Profile photo" /> }.into_any()
+                            } else {
+                                view! { <span>{a}</span> }.into_any()
+                            }
+                        }}
+                        <span class="photo-badge">"📷"</span>
+                        <input id="avatar-file" type="file" accept="image/*" style="display:none"
+                            on:change=move |_| {
+                                let _ = js_sys::eval(r#"
+                                  const f=document.getElementById('avatar-file').files[0];
+                                  if(f){const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');const s=Math.min(img.width,img.height);x.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,256,256);localStorage.setItem('nocturne.rust.avatar',c.toDataURL('image/jpeg',0.85));location.reload();};img.src=URL.createObjectURL(f);}
+                                "#);
+                            } />
+                    </label>
+                    <h2 style="margin:10px 0 2px">{move || my_name.get()}</h2>
                     <div class="mono">{my_id.clone()}</div>
                     <div class="mono" style="font-size:20px;margin-top:8px">{move || short_invite.get()}</div>
                     <p class="sub">"Your invite code — share it to start a chat"</p>
