@@ -98,6 +98,8 @@ dialog label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
       <div style="height:8px"></div>
       <button id="addBtn" style="width:100%">Start encrypted chat</button>
     </div>
+    <input id="search" placeholder="Search chats…" autocomplete="off" style="margin:8px 0">
+    <button class="ghost" id="groupBtn" style="width:100%">New group chat</button>
     <div id="contacts"></div>
     <div class="card">
       <h3>Settings</h3>
@@ -115,11 +117,11 @@ dialog label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
   <section id="chat">
     <div id="chathead">
       <button class="ghost" id="back">‹ Chats</button>
-      <div><b id="chatName">Select a chat</b><div class="sub">End-to-end encrypted · sealed sender</div></div>
+      <div><b id="chatName">Select a chat</b><div class="sub" id="chatSub">End-to-end encrypted · sealed sender</div></div>
       <button class="ghost" id="optsBtn">Options</button>
     </div>
     <div id="msgs"><div id="empty">🌙<br><br>Share your invite code with a friend, paste theirs to add them, and messages will travel between your two devices — encrypted, through a relay that only ever sees ciphertext.</div></div>
-    <div id="composer"><input id="text" placeholder="Message…" autocomplete="off" enterkeyhint="send"><button id="send">Send</button></div>
+    <div id="composer"><button class="ghost" id="imgBtn" title="Send image">🖼</button><input type="file" id="imgIn" accept="image/*" hidden><input id="text" placeholder="Message…" autocomplete="off" enterkeyhint="send"><button id="send">Send</button></div>
   </section>
 </main>
 
@@ -170,11 +172,11 @@ async function deriveAes(privJwk,pubJwk){
   const hk=await crypto.subtle.importKey('raw',bits,'HKDF',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:enc.encode('nocturne-v1')},hk,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
-async function seal(recipient,text,ttl){
+async function seal(recipient,text,ttl,extra){
   const eph=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
   const ephPub=await crypto.subtle.exportKey('jwk',eph.publicKey),ephPriv=await crypto.subtle.exportKey('jwk',eph.privateKey);
   const key=await deriveAes(ephPriv,recipient.pub),iv=crypto.getRandomValues(new Uint8Array(12));
-  const payload=JSON.stringify({from:{name:me.name,id:me.id,pub:me.pub},text,ts:Date.now(),ttl:ttl||0});
+  const payload=JSON.stringify({from:{name:me.name,id:me.id,pub:me.pub},text,ts:Date.now(),ttl:ttl||0,...(extra||{})});
   const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(payload));
   return JSON.stringify({v:1,eph:{x:ephPub.x,y:ephPub.y},iv:b64u(iv),ct:b64u(ct)});
 }
@@ -192,15 +194,16 @@ setInterval(prune,5000);
 function renderMe(){$('myName').textContent=me.name;$('myId').textContent='Fingerprint: '+me.id}
 function renderContacts(){
   const box=$('contacts');box.innerHTML='';
-  const list=Object.values(contacts).sort((a,b)=>((b.msgs.at(-1)?.ts)||0)-((a.msgs.at(-1)?.ts)||0));
+  const q=($('search').value||'').toLowerCase();
+  const list=Object.values(contacts).filter(c=>!q||c.name.toLowerCase().includes(q)).sort((a,b)=>((b.msgs.at(-1)?.ts)||0)-((a.msgs.at(-1)?.ts)||0));
   if(!list.length){box.innerHTML='<div class="card"><p class="note">No chats yet. Add a contact with their invite code above.</p></div>';return}
   for(const c of list){
     const d=document.createElement('div');d.className='contact'+(active===c.id?' active':'');
     const last=c.msgs.at(-1);
     d.innerHTML='<div class="avatar"></div><div style="min-width:0"><b></b><div class="sub"></div></div><span class="badge"></span>';
-    d.querySelector('.avatar').textContent=(c.name||'?').slice(0,1).toUpperCase();
+    d.querySelector('.avatar').textContent=c.group?'👥':(c.name||'?').slice(0,1).toUpperCase();
     d.querySelector('b').textContent=c.name+(c.verified?' ✓':'');
-    d.querySelector('.sub').textContent=last?last.text:'No messages yet';
+    d.querySelector('.sub').textContent=last?(last.img?'🖼 Image':last.text):'No messages yet';
     const badge=d.querySelector('.badge');if(c.unread){badge.style.display='inline-block';badge.textContent=c.unread}
     d.onclick=()=>{active=c.id;c.unread=0;save();updateTitle();document.body.classList.add('chatting');renderContacts();renderChat()};
     box.appendChild(d);
@@ -214,10 +217,12 @@ function renderChat(){
   if(!c.msgs.length)box.innerHTML='<div id="empty">Say hello — this chat is end-to-end encrypted.</div>';
   for(const m of c.msgs){
     const d=document.createElement('div');d.className='msg '+(m.mine?'me':'them');
-    d.textContent=m.text;
+    if(c.group&&!m.mine&&m.fromName){const sn=document.createElement('b');sn.textContent=m.fromName;sn.style.display='block';sn.style.fontSize='12px';d.appendChild(sn)}
+    if(m.img){const im=document.createElement('img');im.src=m.img;im.style.maxWidth='100%';im.style.borderRadius='10px';d.appendChild(im)}
+    if(m.text)d.appendChild(document.createTextNode(m.text));
     if(showCt&&m.env){const s=document.createElement('span');s.className='ct';s.textContent='🔒 '+m.env;d.appendChild(s)}
     const t=document.createElement('span');t.className='t';
-    t.textContent=new Date(m.ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.exp?' · ⏳':'');
+    t.textContent=new Date(m.ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+(m.mine?(m.delivered?' ✓✓':' ✓'):'')+(m.exp?' · ⏳':'');
     d.appendChild(t);box.appendChild(d);
   }
   box.scrollTop=box.scrollHeight;
@@ -242,9 +247,15 @@ async function handleEnvelope(item){
     const msg=await open(JSON.parse(env));
     if(msg.from.id===me.id)return;
     if(!contacts[msg.from.id])contacts[msg.from.id]={...msg.from,msgs:[],unread:0};
-    const c=contacts[msg.from.id];
+    if(msg.typing){if(active===(msg.group?msg.group.id:msg.from.id)){$('chatSub').textContent=msg.from.name+' is typing…';clearTimeout(window._typT);window._typT=setTimeout(()=>$('chatSub').textContent='End-to-end encrypted · sealed sender',3000)}return}
+    let c;
+    if(msg.group){
+      if(!contacts[msg.group.id])contacts[msg.group.id]={id:msg.group.id,name:msg.group.name,group:true,members:msg.group.members,msgs:[],unread:0};
+      c=contacts[msg.group.id];c.members=msg.group.members;
+      for(const m of msg.group.members)if(m.id!==me.id&&!contacts[m.id])contacts[m.id]={...m,msgs:[],unread:0};
+    }else c=contacts[msg.from.id];
     if(c.msgs.some(m=>m.ts===msg.ts&&m.text===msg.text&&!m.mine))return;
-    c.msgs.push({text:msg.text,ts:msg.ts,mine:false,env,exp:msg.ttl?msg.ts+msg.ttl:0});
+    c.msgs.push({text:msg.text,img:msg.img||null,fromName:msg.from.name,ts:msg.ts,mine:false,env,exp:msg.ttl?msg.ts+msg.ttl:0});
     if(active!==c.id)c.unread=(c.unread||0)+1;
     save();renderContacts();if(active===c.id)renderChat();notify(c,msg);
   }catch(e){}
@@ -274,14 +285,60 @@ async function connect(){
   openWs();
   poll();setInterval(poll,15000);
 }
+async function postEnvelope(recipientId,env){
+  const r=await fetch(RELAY+'/v1/envelopes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({recipient_id:recipientId,envelope:env})});
+  try{const d=await r.json();return !!d.delivered_live_to}catch(e){return false}
+}
+async function sendPayload(c,text,img){
+  const extra=c.group?{group:{id:c.id,name:c.name,members:c.members},img:img||undefined}:{img:img||undefined};
+  let delivered=false,env=null;
+  const targets=c.group?c.members.filter(m=>m.id!==me.id):[c];
+  for(const t of targets){env=await seal(t,text,c.ttl||0,extra);if(await postEnvelope(t.id,env))delivered=true}
+  c.msgs.push({text,img:img||null,ts:Date.now(),mine:true,env,delivered,exp:c.ttl?Date.now()+c.ttl:0});
+  save();renderContacts();renderChat();
+}
 async function send(){
   const c=contacts[active],text=$('text').value.trim();
   if(!c||!text)return;
-  const env=await seal(c,text,c.ttl||0);
-  await fetch(RELAY+'/v1/envelopes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({recipient_id:c.id,envelope:env})});
-  c.msgs.push({text,ts:Date.now(),mine:true,env,exp:c.ttl?Date.now()+c.ttl:0});
-  $('text').value='';save();renderContacts();renderChat();
+  $('text').value='';
+  await sendPayload(c,text,null);
 }
+$('imgBtn').onclick=()=>$('imgIn').click();
+$('imgIn').onchange=()=>{
+  const f=$('imgIn').files[0],c=contacts[active];if(!f||!c)return;
+  const img=new Image();
+  img.onload=async()=>{
+    const scale=Math.min(1,1024/Math.max(img.width,img.height));
+    const cv=document.createElement('canvas');cv.width=img.width*scale;cv.height=img.height*scale;
+    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+    await sendPayload(c,'',cv.toDataURL('image/jpeg',0.8));
+    $('imgIn').value='';
+  };
+  img.src=URL.createObjectURL(f);
+};
+$('groupBtn').onclick=()=>{
+  const people=Object.values(contacts).filter(c=>!c.group);
+  if(people.length<2){alert('Add at least two contacts first, then create a group.');return}
+  const name=prompt('Group name:');if(!name)return;
+  const list=people.map((c,i)=>(i+1)+'. '+c.name).join('\n');
+  const pick=prompt('Members — enter numbers separated by commas:\n'+list);
+  if(!pick)return;
+  const chosen=pick.split(',').map(x=>people[parseInt(x.trim())-1]).filter(Boolean);
+  if(!chosen.length){alert('No valid members chosen.');return}
+  const members=[{name:me.name,id:me.id,pub:me.pub},...chosen.map(c=>({name:c.name,id:c.id,pub:c.pub}))];
+  const id='group-'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  contacts[id]={id,name,group:true,members,msgs:[],unread:0};
+  active=id;save();document.body.classList.add('chatting');renderContacts();renderChat();
+  sendPayload(contacts[id],'👥 Group "'+name+'" created',null);
+};
+$('search').addEventListener('input',renderContacts);
+let lastTyping=0;
+$('text').addEventListener('input',async()=>{
+  const c=contacts[active];if(!c||Date.now()-lastTyping<2500)return;lastTyping=Date.now();
+  const extra=c.group?{group:{id:c.id,name:c.name,members:c.members},typing:true}:{typing:true};
+  const targets=c.group?c.members.filter(m=>m.id!==me.id):[c];
+  for(const t of targets){try{await postEnvelope(t.id,await seal(t,'',0,extra))}catch(e){}}
+});
 $('send').onclick=send;
 $('text').addEventListener('keydown',e=>{if(e.key==='Enter')send()});
 $('back').onclick=()=>document.body.classList.remove('chatting');
