@@ -185,3 +185,6 @@ input,button{height:44px}
 .app.theme-light .ghost{color:#171a2e}
 .app.theme-light .sub,.app.theme-light .mono{color:#5b6285}
 .settings-page{padding:6px 18px 24px;display:flex;flex-direction:column;gap:10px}
+@media (min-width:900px){
+  .settings-topbar .back{display:block}
+}
