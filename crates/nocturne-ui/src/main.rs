@@ -51,6 +51,8 @@ struct Contact {
     note_to_self: bool,
     #[serde(default)]
     blocked: bool,
+    #[serde(default)]
+    disappear_secs: u64,
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -223,7 +225,18 @@ fn App() -> impl IntoView {
         URL_SAFE_NO_PAD.encode(serde_json::to_string(&identity.public_bundle()).unwrap_or_default())
     );
 
-    let (contacts, set_contacts) = signal(load_contacts());
+    let (contacts, set_contacts) = signal({
+        let mut list = load_contacts();
+        let now = now_ms();
+        for c in list.iter_mut() {
+            if c.disappear_secs > 0 {
+                let cutoff = now - (c.disappear_secs as f64) * 1000.0;
+                c.messages.retain(|m| m.ts >= cutoff);
+            }
+        }
+        save_contacts(&list);
+        list
+    });
     let (active, set_active) = signal(0usize);
     let (draft, set_draft) = signal(String::new());
     let (invite_in, set_invite_in) = signal(String::new());
@@ -325,7 +338,7 @@ fn App() -> impl IntoView {
                                         let existing = list.remove(pos);
                                         list.insert(0, existing);
                                     } else {
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: 0 });
                                     }
                                     save_contacts(list);
                                 });
@@ -366,7 +379,7 @@ fn App() -> impl IntoView {
                 let existing = list.remove(pos);
                 list.insert(0, existing);
             } else {
-                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false });
+                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: 0 });
             }
             save_contacts(list);
         });
@@ -737,7 +750,7 @@ fn App() -> impl IntoView {
                                         let bundle = serde_json::from_str::<PublicBundle>(
                                             &String::from_utf8(URL_SAFE_NO_PAD.decode(note_bundle.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
                                         ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: 0 });
                                         save_contacts(list);
                                     }
                                 });
@@ -757,7 +770,7 @@ fn App() -> impl IntoView {
                                         if members.len() < 2 { set_notice.set("Add at least 2 contacts first.".into()); return; }
                                         let anchor = members[0].clone();
                                         list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
-                                            group_name: Some(name), members, note_to_self: false, blocked: false });
+                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: 0 });
                                         save_contacts(list);
                                     });
                                     set_group_name_in.set(String::new()); set_show_new.set(false);
@@ -786,6 +799,26 @@ fn App() -> impl IntoView {
                                 });
                                 set_show_options.set(false);
                             }>"Clear messages"</button>
+                            <label class="sub">"⏳ Disappearing messages"</label>
+                            <div style="display:flex;gap:6px;flex-wrap:wrap">
+                                {[(0u64,"Off"),(3600,"1 hour"),(86400,"1 day"),(604800,"1 week")].iter().map(|(secs,label)| {
+                                    let secs = *secs;
+                                    view! { <button class="ghost" class:on=move || contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0) == secs
+                                        on:click=move |_| {
+                                            set_contacts.update(|list| {
+                                                if let Some(c) = list.get_mut(active.get_untracked()) {
+                                                    c.disappear_secs = secs;
+                                                    if secs > 0 {
+                                                        let cutoff = now_ms() - (secs as f64) * 1000.0;
+                                                        c.messages.retain(|m| m.ts >= cutoff);
+                                                    }
+                                                }
+                                                save_contacts(list);
+                                            });
+                                            set_notice.set(if secs == 0 { "Disappearing messages off".into() } else { "Disappearing messages on ⏳".into() });
+                                        }>{*label}</button> }
+                                }).collect_view()}
+                            </div>
                             <button class="ghost" style="width:100%" on:click=move |_| {
                                 set_contacts.update(|list| {
                                     if let Some(c) = list.get_mut(active.get_untracked()) { c.blocked = !c.blocked; }
@@ -885,7 +918,7 @@ fn handle_incoming(
                 } else {
                     list.push(Contact {
                         bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms() }],
-                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false,
+                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: 0,
                     });
                 }
                 save_contacts(list);
@@ -912,6 +945,7 @@ fn handle_incoming(
                     members: vec![],
                     note_to_self: false,
                     blocked: false,
+                    disappear_secs: 0,
                 });
             }
             save_contacts(list);
