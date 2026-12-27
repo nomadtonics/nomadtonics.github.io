@@ -148,3 +148,5 @@ input,button{height:44px}
 @media(min-width:900px){
   .app .tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{left:14px;right:auto;width:332px;max-width:332px;margin:0 0 12px;box-sizing:border-box}
 }
+.screen.scroll .topbar{position:sticky;top:0;z-index:20;background:rgba(11,14,26,.92);backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.08)}
+.screen.scroll .topbar .back{font-size:22px;padding:6px 14px;border-radius:999px}
