@@ -88,6 +88,7 @@ dialog label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
     <div class="card">
       <h3>Settings</h3>
       <div class="row">
+        <button class="ghost" id="notifBtn">Enable notifications</button>
         <button class="ghost" id="renameBtn">Display name</button>
         <button class="danger" id="resetBtn">Reset identity</button>
       </div>
@@ -184,7 +185,7 @@ function renderContacts(){
     d.querySelector('b').textContent=c.name+(c.verified?' ✓':'');
     d.querySelector('.sub').textContent=last?last.text:'No messages yet';
     const badge=d.querySelector('.badge');if(c.unread){badge.style.display='inline-block';badge.textContent=c.unread}
-    d.onclick=()=>{active=c.id;c.unread=0;save();document.body.classList.add('chatting');renderContacts();renderChat()};
+    d.onclick=()=>{active=c.id;c.unread=0;save();updateTitle();document.body.classList.add('chatting');renderContacts();renderChat()};
     box.appendChild(d);
   }
 }
@@ -204,6 +205,18 @@ function renderChat(){
   }
   box.scrollTop=box.scrollHeight;
 }
+function updateTitle(){const n=Object.values(contacts).reduce((a,c)=>a+(c.unread||0),0);
+  document.title=n?`(${n}) Nocturne`:'Nocturne';
+  if(navigator.setAppBadge){n?navigator.setAppBadge(n):navigator.clearAppBadge()}}
+function notify(c,msg){
+  updateTitle();
+  if(navigator.vibrate)navigator.vibrate(120);
+  if(document.visibilityState==='visible'&&active===c.id)return;
+  if('Notification' in window&&Notification.permission==='granted'){
+    const n=new Notification('🌙 '+c.name,{body:msg.text,tag:'nocturne-'+c.id});
+    n.onclick=()=>{window.focus();active=c.id;c.unread=0;save();document.body.classList.add('chatting');renderContacts();renderChat();updateTitle();n.close()};
+  }
+}
 const RELAY=location.hostname.endsWith('onrender.com')?location.origin:'https://nocturne-hv4p.onrender.com';
 async function connect(){
   const poll=async()=>{
@@ -222,7 +235,7 @@ async function connect(){
           if(c.msgs.some(m=>m.ts===msg.ts&&m.text===msg.text&&!m.mine))continue;
           c.msgs.push({text:msg.text,ts:msg.ts,mine:false,env,exp:msg.ttl?msg.ts+msg.ttl:0});
           if(active!==c.id)c.unread=(c.unread||0)+1;
-          save();renderContacts();if(active===c.id)renderChat();
+          save();renderContacts();if(active===c.id)renderChat();notify(c,msg);
         }catch(e){}
       }
     }catch(e){$('status').className='';$('status').innerHTML='<b>●</b> relay waking…'}
@@ -251,6 +264,11 @@ $('copyInvite').onclick=async e=>{await navigator.clipboard.writeText(inviteOf(m
 $('shareInvite').onclick=async()=>{const inv=inviteOf(me);
   if(navigator.share){try{await navigator.share({title:'My Nocturne invite',text:inv})}catch{}}
   else{await navigator.clipboard.writeText(inv);alert('Invite code copied.')}};
+function renderNotifBtn(){const b=$('notifBtn');
+  if(!('Notification' in window)){b.textContent='Notifications not supported here';b.disabled=true;return}
+  b.textContent=Notification.permission==='granted'?'Notifications on ✓':
+    Notification.permission==='denied'?'Notifications blocked in browser settings':'Enable notifications';}
+$('notifBtn').onclick=async()=>{if('Notification' in window){await Notification.requestPermission();renderNotifBtn()}};
 $('renameBtn').onclick=()=>{const n=prompt('Display name:',me.name);if(n){me.name=n;store.set('me',me);renderMe()}};
 $('resetBtn').onclick=()=>{if(confirm('Reset identity? Your current ID, contacts and chats on this device will be erased.')){
   localStorage.removeItem('nocturne.me');localStorage.removeItem('nocturne.contacts');location.reload()}};
@@ -273,7 +291,7 @@ $('showCt').onchange=e=>{showCt=e.target.checked;store.set('showCt',showCt);rend
 $('clearBtn').onclick=()=>{if(confirm('Clear this chat on this device?')){contacts[active].msgs=[];save();renderContacts();renderChat();$('opts').close()}};
 $('deleteBtn').onclick=()=>{if(confirm('Delete this contact and chat?')){delete contacts[active];active=null;save();document.body.classList.remove('chatting');renderContacts();renderChat();$('opts').close()}};
 
-(async()=>{await ensureIdentity();renderMe();prune();renderContacts();renderChat();connect()})();
+(async()=>{await ensureIdentity();renderMe();renderNotifBtn();prune();renderContacts();renderChat();updateTitle();connect()})();
 </script>
 </body>
 </html>
