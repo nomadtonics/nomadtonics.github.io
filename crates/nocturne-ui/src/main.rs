@@ -133,12 +133,19 @@ async fn publish(identity: &Identity) -> Option<String> {
     let bundle = identity.public_bundle();
     // Top up one-time prekeys so people can message us offline.
     let mut secrets = load_prekeys();
-    if secrets.len() < 50 {
+    {
+        // Always upload a fresh batch: relay state can be wiped by
+        // redeploys while local secrets remain, which used to leave
+        // the relay with zero prekeys for this identity.
         let mut publics = Vec::new();
-        for _ in 0..50 {
+        for _ in 0..20 {
             let (secret, public) = identity.generate_prekey();
             secrets.insert(secret.prekey_id().to_string(), secret.export_secret());
             publics.push(public);
+        }
+        if secrets.len() > 240 {
+            let excess: Vec<String> = secrets.keys().take(secrets.len() - 200).cloned().collect();
+            for k in excess { secrets.remove(&k); }
         }
         save_prekeys(&secrets);
         if let Ok(req) = Request::post(&format!("{RELAY}/v1/prekeys")).json(
