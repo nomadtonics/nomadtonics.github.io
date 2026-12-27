@@ -204,7 +204,7 @@ function renderChat(){
   }
   box.scrollTop=box.scrollHeight;
 }
-const RELAY='https://nocturne-hv4p.onrender.com';
+const RELAY=location.hostname.endsWith('onrender.com')?location.origin:'https://nocturne-hv4p.onrender.com';
 async function connect(){
   const poll=async()=>{
     try{

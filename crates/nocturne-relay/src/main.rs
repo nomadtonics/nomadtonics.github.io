@@ -16,6 +16,9 @@
 //! plus abuse controls — see the README roadmap.
 
 use serde_json::{json, Value};
+
+/// The Nocturne web app, embedded so one URL serves app + relay.
+const APP_HTML: &str = include_str!("../../../index.html");
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -57,6 +60,9 @@ fn handle(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         return respond(&mut stream, 400, json!({"error": "bad request"}));
     };
     let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
+    if method == "GET" && (path == "/" || path == "/index.html") {
+        return respond_html(&mut stream, APP_HTML);
+    }
     let mut state = state.lock().expect("state lock");
 
     let (status, payload) = match (method.as_str(), segments.as_slice()) {
@@ -188,6 +194,14 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
         .position(|window| window == needle)
+}
+
+fn respond_html(stream: &mut TcpStream, html: &str) {
+    let response = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{html}",
+        html.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
 }
 
 fn respond(stream: &mut TcpStream, status: u16, payload: Value) {
