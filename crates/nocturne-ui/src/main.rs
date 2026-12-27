@@ -959,10 +959,23 @@ fn App() -> impl IntoView {
                             let _ = js_sys::eval("window.__nocturneInstall&&window.__nocturneInstall()");
                             set_notice.set("If no install prompt appeared: browser menu → Install app / Add to Home Screen.".into());
                         }>"📲 Install Nocturne"</button>
-                        <button class="ghost" on:click=move |_| {
-                            let _ = js_sys::eval("if(window.Notification)Notification.requestPermission()");
-                            set_notice.set("Notifications requested — allow them in your browser.".into());
-                        }>"🔔 Enable notifications"</button>
+                        <button class="ghost" on:click={
+                            let my_id = my_id.clone();
+                            move |_| {
+                                let js = r#"(async()=>{
+  try{
+    const perm = await Notification.requestPermission();
+    if(perm!=='granted'){alert('Notifications not allowed');return;}
+    const reg = await navigator.serviceWorker.ready;
+    const key = Uint8Array.from(atob('BFTDELRFT_f-JJiQLUv2A9SI_cQH3IPVFhiSlYv5cWhGXsL5PLR120AET8lb3mBn2O5Syy2okcECEFqjRXiEyWU'.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
+    const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key});
+    await fetch('/v1/push/__MYID__', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(sub)});
+    alert('Push notifications on ✓');
+  }catch(e){ alert('Push failed: '+e.message+' (on iPhone, install Nocturne to Home Screen first)'); }
+})()"#.replace("__MYID__", &my_id);
+                                let _ = js_sys::eval(&js);
+                            }
+                        }>"🔔 Enable push notifications"</button>
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
