@@ -36,8 +36,8 @@ fn main() {
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(8787);
-    let listener = TcpListener::bind(("127.0.0.1", port)).expect("bind relay port");
-    println!("nocturne-relay listening on http://127.0.0.1:{port}");
+    let listener = TcpListener::bind(("0.0.0.0", port)).expect("bind relay port");
+    println!("nocturne-relay listening on http://0.0.0.0:{port}");
     println!("stores: public bundles, one-time prekeys, ciphertext only");
 
     let state = Arc::new(Mutex::new(State::default()));

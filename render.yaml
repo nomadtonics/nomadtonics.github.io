@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: nocturne-relay
+    runtime: rust
+    plan: free
+    buildCommand: cargo build --release -p nocturne-relay
+    startCommand: ./target/release/nocturne-relay
+    healthCheckPath: /health
