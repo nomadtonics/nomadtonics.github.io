@@ -395,7 +395,10 @@ fn App() -> impl IntoView {
                                 || c.group_name.as_deref().unwrap_or_default().to_lowercase().contains(&query))
                             .collect();
                         if list.is_empty() {
-                            view! { <div class="empty">"No chats yet. Tap ✎ to start one."</div> }.into_any()
+                            view! { <div class="empty"><div style="font-size:52px">"🌙"</div>
+                                <p>"No chats yet."</p>
+                                <button on:click=move |_| set_show_new.set(true)>"✎ Start a chat"</button>
+                            </div> }.into_any()
                         } else {
                             list.iter().map(|(i, contact)| { let i = *i;
                                 let name = if contact.note_to_self { "📝 Note to self".to_string() }
@@ -438,7 +441,12 @@ fn App() -> impl IntoView {
                     <span class="conn">"🔒 PQE"</span>
                     <button class="ghost" style="border:0;font-size:20px" on:click=move |_| set_show_options.set(true)>"⋮"</button>
                 </div>
-                <div id="msgs">
+                {move || contacts.get().is_empty().then(|| view! {
+                        <div class="empty"><div style="font-size:64px">"🌙"</div>
+                        <h2>"Nocturne"</h2>
+                        <p>"Post-quantum encrypted. No phone, no email."<br/>"Select a chat, or tap ✎ to start one."</p></div>
+                    })}
+                <div id="msgs" class:hidden=move || contacts.get().is_empty()>
                     {move || contacts.get().get(active.get()).map(|contact| {
                         contact.messages.iter().map(|m| view! {
                             <div class=if m.mine { "msg me" } else { "msg them" }>
@@ -448,7 +456,7 @@ fn App() -> impl IntoView {
                         }).collect_view()
                     })}
                 </div>
-                <div id="composer">
+                <div id="composer" class:hidden=move || contacts.get().is_empty()>
                     <input placeholder="Message…"
                         prop:value=draft
                         on:input=move |ev| set_draft.set(event_target_value(&ev))
@@ -480,7 +488,7 @@ fn App() -> impl IntoView {
                     <div style="display:flex;gap:6px;flex-wrap:wrap">
                         {["🌙","🦉","🐺","🦊","🐯","🚀","🎧","⚡","🌊","🔥"].iter().map(|e| {
                             let e = e.to_string();
-                            view! { <button class="ghost" style="font-size:20px" on:click=move |_| {
+                            let e2 = e.clone(); view! { <button class="ghost avatar-pick" class:on=move || avatar.get() == e2 style="font-size:20px" on:click=move |_| {
                                 set("nocturne.rust.avatar", &e);
                                 set_avatar.set(e.clone());
                             }>{e.clone()}</button> }
@@ -541,11 +549,11 @@ fn App() -> impl IntoView {
                         }>"📋 Copy invite code"</button>
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
-                        <button class="ghost" on:click=move |_| {
+                        <button class="ghost danger" on:click=move |_| {
                             set_contacts.set(vec![]); save_contacts(&[]);
                             set_notice.set("All chats cleared.".into());
                         }>"Clear all chats"</button>
-                        <button class="ghost" on:click=move |_| {
+                        <button class="ghost danger" on:click=move |_| {
                             if let Some(s) = storage() {
                                 let _ = s.remove_item("nocturne.rust.identity");
                                 let _ = s.remove_item("nocturne.rust.prekeys");
@@ -568,7 +576,7 @@ fn App() -> impl IntoView {
                 view! {
                     <div class="sheet-backdrop" on:click=move |_| set_show_new.set(false)>
                         <div class="sheet" on:click=move |ev| ev.stop_propagation()>
-                            <h3>"New chat"</h3>
+                            <div style="display:flex;align-items:center"><h3>"New chat"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_show_new.set(false)>"✕"</button></div>
                             <label class="sub">"Paste their invite code"</label>
                             <input placeholder="nocturne-XXXX-XXXX"
                                 prop:value=invite_in
@@ -617,7 +625,7 @@ fn App() -> impl IntoView {
                 view! {
                     <div class="sheet-backdrop" on:click=move |_| set_show_options.set(false)>
                         <div class="sheet" on:click=move |ev| ev.stop_propagation()>
-                            <h3>"Chat options"</h3>
+                            <div style="display:flex;align-items:center"><h3>"Chat options"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_show_options.set(false)>"✕"</button></div>
                             {contact.map(|c| view! {
                                 <p class="mono">"Fingerprint: " {c.bundle.identity_id.clone()}</p>
                                 <p class="sub">"Verify this fingerprint with them in person to be sure no one is in the middle."</p>
@@ -773,5 +781,11 @@ async fn gloo_timers_sleep() {
 
 fn main() {
     console_error_panic_hook::set_once();
+    if let Some(splash) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("splash"))
+    {
+        splash.remove();
+    }
     mount_to_body(App);
 }
