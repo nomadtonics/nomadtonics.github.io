@@ -153,6 +153,8 @@ fn App() -> impl IntoView {
     let (in_chat, set_in_chat) = signal(false);
     let (search, set_search) = signal(String::new());
     let (show_options, set_show_options) = signal(false);
+    let (profile_page, set_profile_page) = signal("main".to_string());
+    let (fresh_invite, set_fresh_invite) = signal(String::new());
     let (theme, set_theme) = signal(get("nocturne.rust.theme").unwrap_or_else(|| "dark".into()));
     let os_class = {
         let ua = web_sys::window().map(|w| w.navigator().user_agent().unwrap_or_default()).unwrap_or_default();
@@ -479,7 +481,7 @@ fn App() -> impl IntoView {
 
             // ---------- Profile & settings ----------
             <section class="screen scroll" class:hidden=move || tab.get() != "profile" || in_chat.get()>
-                <div class="card profile-head">
+                <div class="card profile-head" class:hidden=move || profile_page.get() != "main">
                     <label class="profile-photo" title="Change photo">
                         {move || {
                             let a = avatar.get();
@@ -500,10 +502,61 @@ fn App() -> impl IntoView {
                     </label>
                     <h2 style="margin:10px 0 2px">{move || my_name.get()}</h2>
                     <div class="mono">{my_id.clone()}</div>
-                    <div class="mono" style="font-size:20px;margin-top:8px">{move || short_invite.get()}</div>
-                    <p class="sub">"Your invite code — share it to start a chat"</p>
                 </div>
-                <div class="card">
+
+                <div class="card options" class:hidden=move || profile_page.get() != "main">
+                    {[("🎟️","Invite","Generate a fresh one-time code","invite"),
+                      ("👤","Profile","Name and avatar","profile"),
+                      ("🔑","Recovery key","Log back in on any device","recovery"),
+                      ("🔒","Privacy & security","Encryption, blocked chats","privacy"),
+                      ("🔔","Notifications & appearance","Alerts and theme","settings"),
+                      ("ℹ️","About & help","Version and guidance","about")].iter().map(|(icon,title,sub,page)| {
+                        let page = page.to_string();
+                        view! { <button class="option-row" on:click=move |_| set_profile_page.set(page.clone())>
+                            <span class="option-icon">{*icon}</span>
+                            <span style="flex:1;text-align:left"><b>{*title}</b><div class="sub">{*sub}</div></span>
+                            <span class="chev">"›"</span>
+                        </button> }
+                    }).collect_view()}
+                </div>
+                <div class="topbar" class:hidden=move || profile_page.get() == "main">
+                    <button class="ghost back" on:click=move |_| set_profile_page.set("main".into())>"‹"</button>
+                    <b>{move || match profile_page.get().as_str() {
+                        "invite" => "Invite", "profile" => "Profile", "recovery" => "Recovery key",
+                        "privacy" => "Privacy & security", "settings" => "Notifications & appearance",
+                        _ => "About & help",
+                    }}</b><span></span>
+                </div>
+                <div class="card" class:hidden=move || profile_page.get() != "invite">
+                    <h3>"🎟️ One-time invite"</h3>
+                    <p class="sub">"Every invite is fresh and works once. Generate a new code for each person — there is no common code for your profile."</p>
+                    {move || (!fresh_invite.get().is_empty()).then(|| view! {
+                        <div class="mono" style="font-size:24px;text-align:center;margin:14px 0">{fresh_invite.get()}</div>
+                    })}
+                    <button style="width:100%" on:click={
+                        let my_id = my_id.clone();
+                        move |_| {
+                            let my_id = my_id.clone();
+                            spawn_local(async move {
+                                let body = serde_json::json!({"identity_id": my_id});
+                                if let Ok(resp) = Request::post(&format!("{RELAY}/v1/invites/new")).json(&body).unwrap().send().await {
+                                    if let Ok(data) = resp.json::<serde_json::Value>().await {
+                                        if let Some(code) = data.get("invite_code").and_then(|v| v.as_str()) {
+                                            set_fresh_invite.set(format!("nocturne-{code}"));
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    }>"Generate new invite code"</button>
+                    <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| {
+                        let code = fresh_invite.get_untracked();
+                        let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({code:?})"));
+                        set_notice.set("Invite code copied ✓".into());
+                    }>"📋 Copy invite code"</button>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="card" class:hidden=move || profile_page.get() != "profile" && profile_page.get() != "recovery">
                     <h3>"👤 Profile"</h3>
                     <label class="sub">"Display name"</label>
                     <div style="display:flex;gap:8px">
@@ -553,7 +606,7 @@ fn App() -> impl IntoView {
                     }>"Log in"</button>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="card">
+                <div class="card" class:hidden=move || profile_page.get() != "privacy" && profile_page.get() != "settings" && profile_page.get() != "about">
                     <h3>"⚙️ Settings"</h3>
                     <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
                     <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts."</p>
