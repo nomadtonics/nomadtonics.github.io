@@ -162,3 +162,9 @@ input,button{height:44px}
 .sheet{max-height:85dvh;overflow-y:auto}
 .msg.flash{outline:2px solid #53bdeb;transition:outline .3s}
 .msg .quote{cursor:pointer}
+.settings-topbar{background:transparent;backdrop-filter:none;border:0}
+@media (max-width:899px){
+  .settings-topbar .back{display:none}
+  .settings-topbar{background:transparent}
+}
+.msg{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}

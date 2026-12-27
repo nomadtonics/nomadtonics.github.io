@@ -72,6 +72,8 @@ struct Contact {
     blocked: bool,
     #[serde(default)]
     disappear_secs: u64,
+    #[serde(default)]
+    avatar: String,
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -308,6 +310,7 @@ fn App() -> impl IntoView {
     let (reply_quote, set_reply_quote) = signal(String::new());
     let (forward_text, set_forward_text) = signal(String::new());
     let (touch_x, set_touch_x) = signal(0.0f64);
+    let (press_ts, set_press_ts) = signal(0.0f64);
     let os_class = {
         let ua = web_sys::window().map(|w| w.navigator().user_agent().unwrap_or_default()).unwrap_or_default();
         if ua.contains("iPhone") || ua.contains("iPad") || ua.contains("Macintosh") { "ios" }
@@ -323,6 +326,14 @@ fn App() -> impl IntoView {
                 set_short_invite.set(code);
             }
             set_status.set("● PQE ready · relay connected".into());
+            if let Some(av) = get("nocturne.rust.avatar") {
+                if av.starts_with("data:") {
+                    let payload = serde_json::json!({"profile": {"avatar": av}}).to_string();
+                    for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
+                        send_one(&identity, &c.bundle, &payload).await;
+                    }
+                }
+            }
             let ws_url = format!(
                 "wss://nocturne-hv4p.onrender.com/v1/ws/{}",
                 my_id
@@ -406,7 +417,7 @@ fn App() -> impl IntoView {
                                         let existing = list.remove(pos);
                                         list.insert(0, existing);
                                     } else {
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear() });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new() });
                                     }
                                     save_contacts(list);
                                 });
@@ -447,7 +458,7 @@ fn App() -> impl IntoView {
                 let existing = list.remove(pos);
                 list.insert(0, existing);
             } else {
-                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear() });
+                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new() });
             }
             save_contacts(list);
         });
@@ -592,6 +603,7 @@ fn App() -> impl IntoView {
                                     else if contact.group_name.is_some() { "👥".to_string() }
                                     else { name.chars().next().unwrap_or('?').to_string() };
                                 let unread = contact.unread;
+                                let contact_avatar = contact.avatar.clone();
                                 view! {
                                     <div class="contact" on:click={
                                         let secret_json = identity_secret.clone();
@@ -627,7 +639,11 @@ fn App() -> impl IntoView {
                                             }
                                         }
                                     }}>
-                                        <div class="avatar">{icon}</div>
+                                        {if contact_avatar.starts_with("data:") {
+                                            view! { <div class="avatar"><img src=contact_avatar.clone() alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%"/></div> }.into_any()
+                                        } else {
+                                            view! { <div class="avatar">{icon}</div> }.into_any()
+                                        }}
                                         <div style="min-width:0;flex:1"><b>{name}</b><div class="sub">{last}</div></div>
                                         {(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
                                     </div>
@@ -680,12 +696,15 @@ fn App() -> impl IntoView {
                             let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
                             view! {
                             <div id=format!("msg-{idx}") class=if m.mine { "msg me" } else { "msg them" }
-                                on:pointerdown=move |ev| set_touch_x.set(ev.client_x() as f64)
+                                on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_press_ts.set(now_ms()); }
                                 on:pointerup=move |ev| {
                                     if (ev.client_x() as f64) - touch_x.get_untracked() < -60.0 {
                                         set_reply_quote.set(msg_text.clone());
+                                    } else if now_ms() - press_ts.get_untracked() > 450.0 {
+                                        set_selected_msg.set(Some(idx));
                                     }
-                                }>
+                                }
+                                on:contextmenu=move |ev| { ev.prevent_default(); set_selected_msg.set(Some(idx)); }>
                                 <button class="msg-dots" aria-label="Message options" on:click=move |ev| { ev.stop_propagation(); set_selected_msg.set(Some(idx)); }>"⋮"</button>
                                 {(!quote.is_empty()).then(|| view! { <div class="quote" on:click=move |_| {
                                     if let Some(t) = quote_target {
@@ -719,7 +738,12 @@ fn App() -> impl IntoView {
             </section>
 
             // ---------- Profile & settings ----------
-            <section class="screen scroll" class:hidden=move || tab.get() != "profile" || in_chat.get()>
+            <section class="screen scroll" class:hidden=move || tab.get() != "profile" || in_chat.get()
+                on:pointerdown=move |ev| set_touch_x.set(ev.client_x() as f64)
+                on:pointerup=move |ev| {
+                    let start = touch_x.get_untracked();
+                    if start < 60.0 && (ev.client_x() as f64) - start > 80.0 { set_profile_page.set("main".into()); }
+                }>
                 <div class="card profile-head" class:hidden=move || profile_page.get() != "main">
                     <label class="profile-photo" title="Change photo">
                         {move || {
@@ -758,7 +782,7 @@ fn App() -> impl IntoView {
                         </button> }
                     }).collect_view()}
                 </div>
-                <div class="topbar" class:hidden=move || profile_page.get() == "main">
+                <div class="topbar settings-topbar" class:hidden=move || profile_page.get() == "main">
                     <button class="ghost back" on:click=move |_| set_profile_page.set("main".into())>"‹"</button>
                     <b>{move || match profile_page.get().as_str() {
                         "invite" => "Invite", "profile" => "Profile", "recovery" => "Recovery words",
@@ -928,7 +952,7 @@ fn App() -> impl IntoView {
                                         let bundle = serde_json::from_str::<PublicBundle>(
                                             &String::from_utf8(URL_SAFE_NO_PAD.decode(note_bundle.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
                                         ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear() });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear(), avatar: String::new() });
                                         save_contacts(list);
                                     }
                                 });
@@ -948,7 +972,7 @@ fn App() -> impl IntoView {
                                         if members.len() < 2 { set_notice.set("Add at least 2 contacts first.".into()); return; }
                                         let anchor = members[0].clone();
                                         list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
-                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear() });
+                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new() });
                                         save_contacts(list);
                                     });
                                     set_group_name_in.set(String::new()); set_show_new.set(false);
@@ -1185,6 +1209,17 @@ fn handle_incoming(
                 });
                 return;
             }
+            if let Some(r) = v.get("profile") {
+                let av = r.get("avatar").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+                let sid = sender.identity_id.clone();
+                set_contacts.update(|list| {
+                    for c in list.iter_mut() {
+                        if c.bundle.identity_id == sid && c.group_name.is_none() { c.avatar = av.clone(); }
+                    }
+                    save_contacts(list);
+                });
+                return;
+            }
             if let Some(r) = v.get("reaction") {
                 let mid = r.get("mid").and_then(|t| t.as_str()).unwrap_or_default().to_string();
                 let emoji = r.get("emoji").and_then(|t| t.as_str()).unwrap_or_default().to_string();
@@ -1225,7 +1260,7 @@ fn handle_incoming(
                 } else {
                     list.push(Contact {
                         bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms(), id: String::new(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() }],
-                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(),
+                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(),
                     });
                 }
                 save_contacts(list);
@@ -1258,7 +1293,7 @@ fn handle_incoming(
                     members: vec![],
                     note_to_self: false,
                     blocked: false,
-                    disappear_secs: default_disappear(),
+                    disappear_secs: default_disappear(), avatar: String::new(),
                 });
             }
             save_contacts(list);

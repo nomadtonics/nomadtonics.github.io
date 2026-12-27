@@ -21,8 +21,8 @@ if('serviceWorker' in navigator){window.addEventListener('load',function(){navig
 </script>
 
 <script type="module">
-import init, * as bindings from '/rust/nocturne-ui-fd14e7e50c5dfb08.js';
-const wasm = await init({ module_or_path: '/rust/nocturne-ui-fd14e7e50c5dfb08_bg.wasm' });
+import init, * as bindings from '/rust/nocturne-ui-8fd5d3fe4431f1e8.js';
+const wasm = await init({ module_or_path: '/rust/nocturne-ui-8fd5d3fe4431f1e8_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -31,7 +31,7 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
-<link rel="stylesheet" href="/rust/style-34be063bebbf3dc6.css"/>
-<link rel="modulepreload" href="/rust/nocturne-ui-fd14e7e50c5dfb08.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-fd14e7e50c5dfb08_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
+<link rel="stylesheet" href="/rust/style-e85247de92830788.css"/>
+<link rel="modulepreload" href="/rust/nocturne-ui-8fd5d3fe4431f1e8.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-8fd5d3fe4431f1e8_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
 <body><div id="splash" style="height:100dvh;display:grid;place-items:center;background:#0a0d1c;color:#eceefc;font-family:system-ui"><div style="text-align:center"><div style="font-size:64px">🌙</div><p>Nocturne</p><p style="color:#9aa3c7;font-size:13px">post-quantum encrypted…</p></div></div></body>
 </html>
