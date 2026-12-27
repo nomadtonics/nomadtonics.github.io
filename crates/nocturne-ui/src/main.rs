@@ -334,6 +334,12 @@ fn App() -> impl IntoView {
     let (active, set_active) = signal(0usize);
     let (draft, set_draft) = signal(String::new());
     let (invite_in, set_invite_in) = signal(String::new());
+    if let Some(search) = web_sys::window().and_then(|w| w.location().search().ok()) {
+        if let Some(code) = search.trim_start_matches('?').split('&')
+            .find_map(|kv| kv.strip_prefix("invite=")) {
+            set_invite_in.set(code.to_string());
+        }
+    }
     let (status, set_status) = signal("connecting…".to_string());
     let (notice, set_notice) = signal(String::new());
     let (avatar, set_avatar) = signal(get("nocturne.rust.avatar").unwrap_or_else(|| "🌙".into()));
@@ -750,10 +756,25 @@ fn App() -> impl IntoView {
                             let quote = m.reply_to.clone();
                             let quote_target = contact.messages.iter().position(|x| x.text == m.reply_to);
                             let msg_text = m.text.clone();
+                            let msg_text_row = msg_text.clone();
                             let reaction = m.reaction.clone();
                             let ticks = if !m.mine { "" } else if m.seen > 0.0 { " ✓✓" } else if m.delivered > 0.0 { " ✓✓" } else { " ✓" };
                             let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
                             view! {
+                            <div class="msg-row" style="width:100%;display:flex"
+                                on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); }
+                                on:pointermove=move |ev| {
+                                    let dx = (ev.client_x() as f64) - touch_x.get_untracked();
+                                    if dx < 0.0 && dx > -90.0 {
+                                        let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e)e.style.transform='translateX({dx}px)'"));
+                                    }
+                                }
+                                on:pointerup=move |ev| {
+                                    let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e){{e.style.transition='transform .18s';e.style.transform='';setTimeout(()=>e.style.transition='',200);}}"));
+                                    if (ev.client_x() as f64) - touch_x.get_untracked() < -60.0 {
+                                        set_reply_quote.set(msg_text_row.clone());
+                                    }
+                                }>
                             <div id=format!("msg-{idx}") class=if m.mine { "msg me" } else { "msg them" }
                                 on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_press_ts.set(now_ms()); }
                                 on:pointermove=move |ev| {
@@ -781,6 +802,7 @@ fn App() -> impl IntoView {
                                 {m.text.clone()}
                                 <span class=tick_class>{fmt_time(m.ts)}{ticks}" 🔒"</span>
                                 {(!reaction.is_empty()).then(|| view! { <span class="reaction">{reaction}</span> })}
+                            </div>
                             </div>
                         }}).collect_view()
                     })}
@@ -859,8 +881,19 @@ fn App() -> impl IntoView {
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "invite">
                     <p class="sub">"Every invite is fresh and works once. Generate a new code for each person — there is no common code for your profile."</p>
-                    {move || (!fresh_invite.get().is_empty()).then(|| view! {
-                        <div class="mono" style="font-size:24px;text-align:center;margin:14px 0">{fresh_invite.get()}</div>
+                    {move || (!fresh_invite.get().is_empty()).then(|| {
+                        let code = fresh_invite.get();
+                        let url = format!("https://nocturne-hv4p.onrender.com/?invite={code}");
+                        let svg = qrcode::QrCode::new(url.as_bytes())
+                            .map(|qr| qr.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).build())
+                            .unwrap_or_default();
+                        view! {
+                            <div>
+                                <div class="mono" style="font-size:24px;text-align:center;margin:14px 0">{code}</div>
+                                <div style="background:#fff;border-radius:16px;padding:14px;width:248px;margin:0 auto" inner_html=svg></div>
+                                <p class="sub" style="text-align:center">"Friend scans this with their camera — it opens Nocturne with your invite ready."</p>
+                            </div>
+                        }
                     })}
                     <button style="width:100%" on:click={
                         let my_id = my_id.clone();

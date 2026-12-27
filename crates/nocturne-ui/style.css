@@ -196,3 +196,5 @@ input,button{height:44px}
 .msg-menu .ghost{padding:8px 10px;font-size:14px;text-align:left}
 .msg-menu .sub{font-size:12px;margin:2px 4px;white-space:normal;word-break:break-word}
 .msg{touch-action:pan-y;will-change:transform}
+.msg-row{touch-action:pan-y}
+.msg.me{margin-left:auto}
