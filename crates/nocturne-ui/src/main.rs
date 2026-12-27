@@ -131,9 +131,9 @@ async fn publish(identity: &Identity) -> Option<String> {
     let bundle = identity.public_bundle();
     // Top up one-time prekeys so people can message us offline.
     let mut secrets = load_prekeys();
-    if secrets.len() < 10 {
+    if secrets.len() < 50 {
         let mut publics = Vec::new();
-        for _ in 0..10 {
+        for _ in 0..50 {
             let (secret, public) = identity.generate_prekey();
             secrets.insert(secret.prekey_id().to_string(), secret.export_secret());
             publics.push(public);
@@ -682,6 +682,9 @@ fn App() -> impl IntoView {
                 {move || (!reply_quote.get().is_empty()).then(|| view! {
                     <div class="reply-banner"><span>"↩ "{reply_quote.get()}</span>
                         <button class="ghost" style="border:0;margin-left:auto" on:click=move |_| set_reply_quote.set(String::new())>"✕"</button></div>
+                })}
+                {move || (!notice.get().is_empty()).then(|| view! {
+                    <div class="timer-banner" style="background:rgba(255,120,120,.15);border-color:rgba(255,120,120,.4)">{notice.get()}</div>
                 })}
                 <div id="composer" class:hidden=move || contacts.get().is_empty()>
                     <input placeholder="Message…"
