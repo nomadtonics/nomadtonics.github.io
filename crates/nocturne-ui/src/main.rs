@@ -233,12 +233,16 @@ fn App() -> impl IntoView {
                         match bundle {
                             Some(bundle) if bundle.verify().is_ok() => {
                                 set_contacts.update(|list| {
-                                    if !list.iter().any(|c| c.bundle.identity_id == bundle.identity_id) {
-                                        list.push(Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false });
+                                    if let Some(pos) = list.iter().position(|c| c.bundle.identity_id == bundle.identity_id && c.group_name.is_none()) {
+                                        let existing = list.remove(pos);
+                                        list.insert(0, existing);
+                                    } else {
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false });
                                     }
                                     save_contacts(list);
                                 });
-                                set_active.set(contacts.get_untracked().len().saturating_sub(1));
+                                set_active.set(0);
+                                set_search.set(String::new());
                                 set_invite_in.set(String::new());
                                 set_notice.set("Contact added ✓".into());
                                 set_show_new.set(false);
@@ -270,11 +274,16 @@ fn App() -> impl IntoView {
             return;
         }
         set_contacts.update(|list| {
-            if !list.iter().any(|c| c.bundle.identity_id == bundle.identity_id) {
-                list.push(Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false });
+            if let Some(pos) = list.iter().position(|c| c.bundle.identity_id == bundle.identity_id && c.group_name.is_none()) {
+                let existing = list.remove(pos);
+                list.insert(0, existing);
+            } else {
+                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false });
             }
             save_contacts(list);
         });
+        set_active.set(0);
+        set_search.set(String::new());
         set_invite_in.set(String::new());
         set_notice.set("Contact added ✓".into());
         set_show_new.set(false);
@@ -382,7 +391,7 @@ fn App() -> impl IntoView {
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
                 <div class="topbar">
                     <span class="conn">{move || status.get()}</span>
-                    <button class="newchat" aria-label="New chat" on:click=move |_| set_show_new.set(true)>"✎"</button>
+                    <button class="newchat" aria-label="New chat" on:click=move |_| set_show_new.set(true)>"＋"</button>
                 </div>
                 <div style="padding:0 14px 10px"><input placeholder="🔍 Search chats" prop:value=search
                         on:input=move |ev| set_search.set(event_target_value(&ev)) /></div>
@@ -397,11 +406,11 @@ fn App() -> impl IntoView {
                         if list.is_empty() {
                             view! { <div class="empty"><div style="font-size:52px">"🌙"</div>
                                 <p>"No chats yet."</p>
-                                <button on:click=move |_| set_show_new.set(true)>"✎ Start a chat"</button>
+                                <button on:click=move |_| set_show_new.set(true)>"＋ Start a chat"</button>
                             </div> }.into_any()
                         } else {
                             list.iter().map(|(i, contact)| { let i = *i;
-                                let name = if contact.note_to_self { "📝 Note to self".to_string() }
+                                let name = if contact.note_to_self { "Note to self".to_string() }
                                     else if let Some(g) = &contact.group_name { format!("👥 {g}") }
                                     else { contact.bundle.display_name.clone() };
                                 let last = contact.messages.last().map(|m| m.text.clone()).unwrap_or_else(|| "No messages yet".into());
@@ -444,7 +453,7 @@ fn App() -> impl IntoView {
                 {move || contacts.get().is_empty().then(|| view! {
                         <div class="empty"><div style="font-size:64px">"🌙"</div>
                         <h2>"Nocturne"</h2>
-                        <p>"Post-quantum encrypted. No phone, no email."<br/>"Select a chat, or tap ✎ to start one."</p></div>
+                        <p>"Post-quantum encrypted. No phone, no email."<br/>"Select a chat, or tap ＋ to start one."</p></div>
                     })}
                 <div id="msgs" class:hidden=move || contacts.get().is_empty()>
                     {move || contacts.get().get(active.get()).map(|contact| {
@@ -566,7 +575,7 @@ fn App() -> impl IntoView {
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
                     <p class="sub">"Version 0.4.0 · prototype, unaudited."</p>
                     <h3>"❓ Help"</h3>
-                    <p class="sub">"Share your invite code, paste theirs via ✎. 👥 groups include all contacts. 📝 Note to self never leaves this device. Save your recovery key — it is the only way back in."</p>
+                    <p class="sub">"Share your invite code, paste theirs via ＋. 👥 groups include all contacts. 📝 Note to self never leaves this device. Save your recovery key — it is the only way back in."</p>
                 </div>
             </section>
 
@@ -660,11 +669,11 @@ fn App() -> impl IntoView {
 
             // ---------- Bottom bar ----------
             <nav class="tabbar" class:hidden=move || in_chat.get()>
-                <button class="tab" class:on=move || tab.get() == "chats" on:click=move |_| set_tab.set("chats".into())>
-                    <span class="tabicon">"💬"</span><span>"Chats"</span>
+                <button class="tab" aria-label="Chats" class:on=move || tab.get() == "chats" on:click=move |_| set_tab.set("chats".into())>
+                    <span class="tabicon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
                 </button>
-                <button class="tab" class:on=move || tab.get() == "profile" on:click=move |_| set_tab.set("profile".into())>
-                    <span class="tabicon">{move || avatar.get()}</span><span>"Profile"</span>
+                <button class="tab" aria-label="Profile" class:on=move || tab.get() == "profile" on:click=move |_| set_tab.set("profile".into())>
+                    <span class="tabicon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
                 </button>
             </nav>
         </div>
