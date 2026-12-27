@@ -79,3 +79,9 @@ main{display:flex;flex-direction:column;min-height:0}
   .sheet-backdrop{justify-content:flex-start}
   .sheet{width:360px}
 }
+/* Bottom bar fits inside left split, same height as composer */
+@media(min-width:900px){
+  .app.desktop .tabbar{padding:8px;border-top:1px solid var(--line);align-items:stretch}
+  .app.desktop .tab{flex:1;min-height:48px}
+  #composer{min-height:64px;align-items:center}
+}
