@@ -351,6 +351,7 @@ fn App() -> impl IntoView {
     let (theme, set_theme) = signal(get("nocturne.rust.theme").unwrap_or_else(|| "dark".into()));
     let (default_timer, set_default_timer) = signal(default_disappear());
     let (selected_msg, set_selected_msg) = signal(Option::<usize>::None);
+    let (msg_menu_pos, set_msg_menu_pos) = signal((0i32, 0i32));
     let (reply_quote, set_reply_quote) = signal(String::new());
     let (forward_text, set_forward_text) = signal(String::new());
     let (touch_x, set_touch_x) = signal(0.0f64);
@@ -370,12 +371,11 @@ fn App() -> impl IntoView {
                 set_short_invite.set(code);
             }
             set_status.set("● PQE ready · relay connected".into());
-            if let Some(av) = get("nocturne.rust.avatar") {
-                if av.starts_with("data:") {
-                    let payload = serde_json::json!({"profile": {"avatar": av}}).to_string();
-                    for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
-                        send_one(&identity, &c.bundle, &payload).await;
-                    }
+            {
+                let av = get("nocturne.rust.avatar").filter(|a| a.starts_with("data:")).unwrap_or_default();
+                let payload = serde_json::json!({"profile": {"avatar": av, "name": identity.display_name()}}).to_string();
+                for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
+                    send_one(&identity, &c.bundle, &payload).await;
                 }
             }
             restore_history(&identity, set_contacts).await;
@@ -612,7 +612,14 @@ fn App() -> impl IntoView {
         set("nocturne.rust.identity", &updated.export_secret());
         set_my_name.set(name);
         set_notice.set("Name saved ✓".into());
-        spawn_local(async move { publish(&updated).await; });
+        spawn_local(async move {
+            publish(&updated).await;
+            let av = get("nocturne.rust.avatar").filter(|a| a.starts_with("data:")).unwrap_or_default();
+            let payload = serde_json::json!({"profile": {"avatar": av, "name": updated.display_name()}}).to_string();
+            for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
+                send_one(&updated, &c.bundle, &payload).await;
+            }
+        });
     };
     let note_bundle = invite.clone();
 
@@ -750,8 +757,8 @@ fn App() -> impl IntoView {
                                         set_selected_msg.set(Some(idx));
                                     }
                                 }
-                                on:contextmenu=move |ev| { ev.prevent_default(); set_selected_msg.set(Some(idx)); }>
-                                <button class="msg-dots" aria-label="Message options" on:click=move |ev| { ev.stop_propagation(); set_selected_msg.set(Some(idx)); }>"⋮"</button>
+                                on:contextmenu=move |ev| { ev.prevent_default(); set_msg_menu_pos.set((ev.client_x(), ev.client_y())); set_selected_msg.set(Some(idx)); }>
+                                <button class="msg-dots" aria-label="Message options" on:click=move |ev| { ev.stop_propagation(); set_msg_menu_pos.set((ev.client_x(), ev.client_y())); set_selected_msg.set(Some(idx)); }>"⋮"</button>
                                 {(!quote.is_empty()).then(|| view! { <div class="quote" on:click=move |_| {
                                     if let Some(t) = quote_target {
                                         let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
@@ -1043,8 +1050,15 @@ fn App() -> impl IntoView {
                 let msg = contact.messages.get(idx).cloned()?;
                 let secret_json = get("nocturne.rust.identity").unwrap_or_default();
                 Some(view! {
-                    <div class="sheet-backdrop" on:click=move |_| set_selected_msg.set(None)>
-                        <div class="sheet" on:click=move |ev| ev.stop_propagation()>
+                    <div class="msg-menu-backdrop" on:click=move |_| set_selected_msg.set(None)>
+                        <div class="msg-menu" style=move || {
+                            let (x, y) = msg_menu_pos.get();
+                            let w = web_sys::window().map(|w| w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(400.0) as i32).unwrap_or(400);
+                            let h = web_sys::window().map(|w| w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(700.0) as i32).unwrap_or(700);
+                            let left = (x - 240).clamp(8, (w - 268).max(8));
+                            if y > h / 2 { format!("left:{left}px;bottom:{}px", (h - y + 8).max(8)) }
+                            else { format!("left:{left}px;top:{}px", y + 8) }
+                        } on:click=move |ev| ev.stop_propagation()>
                             <div style="display:flex;align-items:center"><h3>"Message"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_selected_msg.set(None)>"✕"</button></div>
                             <div style="display:flex;gap:8px;justify-content:center;font-size:26px;margin:8px 0">
                                 {["❤️","😂","😮","😢","🙏","🔥"].iter().map(|e| {
@@ -1265,10 +1279,14 @@ fn handle_incoming(
             }
             if let Some(r) = v.get("profile") {
                 let av = r.get("avatar").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+                let new_name = r.get("name").and_then(|t| t.as_str()).unwrap_or_default().to_string();
                 let sid = sender.identity_id.clone();
                 set_contacts.update(|list| {
                     for c in list.iter_mut() {
-                        if c.bundle.identity_id == sid && c.group_name.is_none() { c.avatar = av.clone(); }
+                        if c.bundle.identity_id == sid && c.group_name.is_none() {
+                            if !av.is_empty() { c.avatar = av.clone(); }
+                            if !new_name.is_empty() { c.bundle.display_name = new_name.clone(); }
+                        }
                     }
                     save_contacts(list);
                 });
