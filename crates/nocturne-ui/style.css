@@ -141,3 +141,6 @@ input,button{height:44px}
 @media(min-width:900px){
   .tabbar{width:332px;box-sizing:border-box;margin:0 14px 12px}
 }
+.word-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.word{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);border-radius:10px;padding:8px;font-size:14px}
+.word span{color:#8b93b8;margin-right:6px;font-size:12px}

@@ -37,7 +37,7 @@ use ml_kem::{
     kem::{Decapsulate, Encapsulate},
     Encoded, EncodedSizeUser, KemCore, MlKem768,
 };
-use rand::{rngs::OsRng, RngCore};
+use rand::{rngs::{OsRng, StdRng}, RngCore, SeedableRng};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -196,6 +196,34 @@ impl Identity {
             mlkem_dk,
             mlkem_ek,
         }
+    }
+
+    /// Deterministic identity from a 32-byte seed (the entropy behind a
+    /// 24-word BIP39 recovery phrase). Same seed -> same keys, same ID.
+    pub fn from_seed(display_name: impl Into<String>, seed: [u8; 32]) -> Self {
+        let mut rng = StdRng::from_seed(seed);
+        let signing_key = SigningKey::generate(&mut rng);
+        let x_secret = StaticSecret::random_from_rng(&mut rng);
+        let (mlkem_dk, mlkem_ek) = MlKem768::generate(&mut rng);
+        Identity { display_name: display_name.into(), signing_key, x_secret, mlkem_dk, mlkem_ek }
+    }
+
+    /// New 24-word recovery phrase + the identity it restores.
+    pub fn generate_with_phrase(display_name: impl Into<String>) -> (Self, String) {
+        let mut entropy = [0u8; 32];
+        OsRng.fill_bytes(&mut entropy);
+        let mnemonic = bip39::Mnemonic::from_entropy(&entropy).expect("32-byte entropy");
+        let phrase = mnemonic.to_string();
+        (Self::from_seed(display_name, entropy), phrase)
+    }
+
+    /// Restore the exact identity from its 24-word recovery phrase.
+    pub fn from_phrase(display_name: impl Into<String>, phrase: &str) -> Result<Self> {
+        let normalized = phrase.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let mnemonic = bip39::Mnemonic::parse(&normalized).map_err(|_| Error::InvalidEncoding)?;
+        let entropy = mnemonic.to_entropy();
+        let seed: [u8; 32] = entropy.try_into().map_err(|_| Error::InvalidEncoding)?;
+        Ok(Self::from_seed(display_name, seed))
     }
 
     pub fn display_name(&self) -> &str {
