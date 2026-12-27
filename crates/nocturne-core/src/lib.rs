@@ -258,6 +258,46 @@ impl Identity {
         (secret, public)
     }
 
+    /// Export secret material for encrypted on-device storage / backup.
+    /// The caller MUST encrypt this before persisting it anywhere.
+    pub fn export_secret(&self) -> String {
+        let value = serde_json::json!({
+            "display_name": self.display_name,
+            "signing_seed": b64(self.signing_key.to_bytes().as_slice()),
+            "x_secret": b64(self.x_secret.to_bytes().as_slice()),
+            "mlkem_dk": b64(&self.mlkem_dk.as_bytes().iter().copied().collect::<Vec<u8>>()),
+            "mlkem_ek": b64(&self.mlkem_ek.as_bytes().iter().copied().collect::<Vec<u8>>()),
+        });
+        value.to_string()
+    }
+
+    pub fn import_secret(json: &str) -> Result<Self> {
+        let value: serde_json::Value =
+            serde_json::from_str(json).map_err(|_| Error::Serialization)?;
+        let get = |k: &str| value.get(k).and_then(|v| v.as_str()).ok_or(Error::InvalidEncoding);
+        let signing_key = SigningKey::from_bytes(&unb64_array::<32>(get("signing_seed")?)?);
+        let x_secret = StaticSecret::from(unb64_array::<32>(get("x_secret")?)?);
+        let dk_bytes = unb64(get("mlkem_dk")?)?;
+        let mut dk_encoded = Encoded::<MlKemDk>::default();
+        if dk_bytes.len() != dk_encoded.len() {
+            return Err(Error::InvalidKey);
+        }
+        dk_encoded.copy_from_slice(&dk_bytes);
+        let ek_bytes = unb64(get("mlkem_ek")?)?;
+        let mut ek_encoded = Encoded::<MlKemEk>::default();
+        if ek_bytes.len() != ek_encoded.len() {
+            return Err(Error::InvalidKey);
+        }
+        ek_encoded.copy_from_slice(&ek_bytes);
+        Ok(Identity {
+            display_name: get("display_name")?.to_string(),
+            signing_key,
+            x_secret,
+            mlkem_dk: MlKemDk::from_bytes(&dk_encoded),
+            mlkem_ek: MlKemEk::from_bytes(&ek_encoded),
+        })
+    }
+
     // Kept for the roadmap: long-term keys are used to sign bundles and
     // prekeys in v1. A production version adds an encrypted on-device
     // store for these secrets (they are memory-only in this prototype).
@@ -317,6 +357,33 @@ pub struct PrekeySecret {
 impl PrekeySecret {
     pub fn prekey_id(&self) -> &str {
         &self.prekey_id
+    }
+
+    /// Export for encrypted on-device storage (caller encrypts).
+    pub fn export_secret(&self) -> String {
+        serde_json::json!({
+            "prekey_id": self.prekey_id,
+            "x_secret": b64(self.x_secret.to_bytes().as_slice()),
+            "mlkem_dk": b64(&self.mlkem_dk.as_bytes().iter().copied().collect::<Vec<u8>>()),
+        })
+        .to_string()
+    }
+
+    pub fn import_secret(json: &str) -> Result<Self> {
+        let value: serde_json::Value =
+            serde_json::from_str(json).map_err(|_| Error::Serialization)?;
+        let get = |k: &str| value.get(k).and_then(|v| v.as_str()).ok_or(Error::InvalidEncoding);
+        let dk_bytes = unb64(get("mlkem_dk")?)?;
+        let mut dk_encoded = Encoded::<MlKemDk>::default();
+        if dk_bytes.len() != dk_encoded.len() {
+            return Err(Error::InvalidKey);
+        }
+        dk_encoded.copy_from_slice(&dk_bytes);
+        Ok(PrekeySecret {
+            prekey_id: get("prekey_id")?.to_string(),
+            x_secret: StaticSecret::from(unb64_array::<32>(get("x_secret")?)?),
+            mlkem_dk: MlKemDk::from_bytes(&dk_encoded),
+        })
     }
 }
 
