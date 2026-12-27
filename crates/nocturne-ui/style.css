@@ -85,3 +85,5 @@ main{display:flex;flex-direction:column;min-height:0}
   .app.desktop .tab{flex:1;min-height:48px}
   #composer{min-height:64px;align-items:center}
 }
+.app.theme-light{--bg:#f4f5fb;--panel:#ffffff;--panel2:#e9ebf7;--text:#171a2e;--muted:#5b6285;--line:#d8dbec}
+.app.theme-light .tabbar{background:rgba(255,255,255,.92)}
