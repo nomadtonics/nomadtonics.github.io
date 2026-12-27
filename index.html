@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e1a">
 <title>Nocturne</title>
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
 :root{--bg:#0b0e1a;--panel:#131830;--panel2:#1a2040;--text:#e8eaf6;--muted:#9aa3c7;--accent:#8b7cf6;--me:#3b2f7a;--them:#232a4d;--ok:#4ade80;--bad:#f87171;--line:#232a4d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -131,7 +130,7 @@ const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-')
 const ub64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 async function sha256hex(s){const h=await crypto.subtle.digest('SHA-256',enc.encode(s));return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 const store={get(k,d){try{return JSON.parse(localStorage.getItem('nocturne.'+k))??d}catch{return d}},set(k,v){localStorage.setItem('nocturne.'+k,JSON.stringify(v))}};
-let me=store.get('me',null),contacts=store.get('contacts',{}),active=null,client=null,showCt=store.get('showCt',false);
+let me=store.get('me',null),contacts=store.get('contacts',{}),active=null,showCt=store.get('showCt',false);
 
 async function ensureIdentity(){
   if(me)return;
@@ -205,29 +204,36 @@ function renderChat(){
   }
   box.scrollTop=box.scrollHeight;
 }
+const RELAY='https://nocturne-hv4p.onrender.com';
 async function connect(){
-  const topic=await topicOf(me.id);
-  client=mqtt.connect('wss://broker.emqx.io:8084/mqtt',{clientId:'nocturne-'+me.id.slice(-12)+'-'+Math.random().toString(16).slice(2,8),clean:false,connectTimeout:8000});
-  client.on('connect',()=>{client.subscribe(topic,{qos:1});$('status').className='on';$('status').innerHTML='<b>●</b> relay connected'});
-  client.on('offline',()=>{$('status').className='';$('status').innerHTML='<b>●</b> reconnecting…'});
-  client.on('message',async(_t,payload)=>{
+  const poll=async()=>{
     try{
-      const env=payload.toString(),msg=await open(JSON.parse(env));
-      if(msg.from.id===me.id)return;
-      if(!contacts[msg.from.id])contacts[msg.from.id]={...msg.from,msgs:[],unread:0};
-      const c=contacts[msg.from.id];
-      if(c.msgs.some(m=>m.ts===msg.ts&&m.text===msg.text&&!m.mine))return;
-      c.msgs.push({text:msg.text,ts:msg.ts,mine:false,env,exp:msg.ttl?msg.ts+msg.ttl:0});
-      if(active!==c.id)c.unread=(c.unread||0)+1;
-      save();renderContacts();if(active===c.id)renderChat();
-    }catch(e){}
-  });
+      const r=await fetch(RELAY+'/v1/envelopes/'+encodeURIComponent(me.id));
+      if(!r.ok)throw new Error(r.status);
+      $('status').className='on';$('status').innerHTML='<b>●</b> relay connected';
+      const data=await r.json();
+      for(const item of data.envelopes||[]){
+        try{
+          const env=typeof item.envelope==='string'?item.envelope:JSON.stringify(item.envelope);
+          const msg=await open(JSON.parse(env));
+          if(msg.from.id===me.id)continue;
+          if(!contacts[msg.from.id])contacts[msg.from.id]={...msg.from,msgs:[],unread:0};
+          const c=contacts[msg.from.id];
+          if(c.msgs.some(m=>m.ts===msg.ts&&m.text===msg.text&&!m.mine))continue;
+          c.msgs.push({text:msg.text,ts:msg.ts,mine:false,env,exp:msg.ttl?msg.ts+msg.ttl:0});
+          if(active!==c.id)c.unread=(c.unread||0)+1;
+          save();renderContacts();if(active===c.id)renderChat();
+        }catch(e){}
+      }
+    }catch(e){$('status').className='';$('status').innerHTML='<b>●</b> relay waking…'}
+  };
+  poll();setInterval(poll,3000);
 }
 async function send(){
   const c=contacts[active],text=$('text').value.trim();
   if(!c||!text)return;
   const env=await seal(c,text,c.ttl||0);
-  client.publish(await topicOf(c.id),env,{qos:1});
+  await fetch(RELAY+'/v1/envelopes',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({recipient_id:c.id,envelope:env})});
   c.msgs.push({text,ts:Date.now(),mine:true,env,exp:c.ttl?Date.now()+c.ttl:0});
   $('text').value='';save();renderContacts();renderChat();
 }
