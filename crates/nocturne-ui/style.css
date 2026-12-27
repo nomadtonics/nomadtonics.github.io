@@ -55,3 +55,20 @@ main{display:flex;flex-direction:column;min-height:0}
 .app.desktop .tab{flex:none;flex-direction:row;padding:10px 22px;border-radius:999px;background:var(--panel);font-size:14px;min-height:44px}
 .app.desktop .tab.on{background:var(--accent);color:#fff}
 @media(min-width:761px){.chatlist,.screen.scroll{max-width:720px;width:100%;margin:0 auto}}
+/* Desktop split: chat list left, selected chat right */
+@media(min-width:900px){
+  .app{display:grid;grid-template-columns:360px 1fr;grid-template-rows:1fr auto}
+  .screen{grid-row:1;min-height:0}
+  .screen.chats-screen{grid-column:1;border-right:1px solid var(--line)}
+  .screen.chat-screen{grid-column:2}
+  .screen.scroll{grid-column:1/-1}
+  .tabbar{grid-column:1/-1;grid-row:2}
+  .chatlist{max-width:none}
+  .back{display:none}
+  .app .screen.hidden{display:flex!important}
+  .app .screen.scroll.hidden{display:none!important}
+}
+@media(min-width:900px){
+  .app.tab-profile .chats-screen,.app.tab-profile .chat-screen{display:none!important}
+  .app.tab-chats .tabbar{grid-column:1}
+}

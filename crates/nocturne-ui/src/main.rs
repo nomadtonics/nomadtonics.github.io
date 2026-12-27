@@ -169,6 +169,22 @@ fn App() -> impl IntoView {
             set_status.set("● reconnecting…".into());
         });
     }
+    // Re-publish bundle+prekeys every 60s: free-tier relay restarts
+    // lose state, and your invite code must keep resolving.
+    {
+        let identity = identity.clone();
+        spawn_local(async move {
+            loop {
+                gloo_timers_sleep().await;
+                gloo_timers_sleep().await;
+                gloo_timers_sleep().await;
+                gloo_timers_sleep().await;
+                if let Some(code) = publish(&identity).await {
+                    set_short_invite.set(code);
+                }
+            }
+        });
+    }
     // Polling fallback every 15s (also collects queued envelopes).
     {
         let my_id = my_id.clone();
@@ -210,8 +226,12 @@ fn App() -> impl IntoView {
                                     }
                                     save_contacts(list);
                                 });
+                                set_active.set(contacts.get_untracked().len().saturating_sub(1));
                                 set_invite_in.set(String::new());
                                 set_notice.set("Contact added ✓".into());
+                                set_show_new.set(false);
+                                set_tab.set("chats".into());
+                                set_in_chat.set(true);
                             }
                             _ => set_notice.set("Invite not found or signature invalid.".into()),
                         }
@@ -245,6 +265,9 @@ fn App() -> impl IntoView {
         });
         set_invite_in.set(String::new());
         set_notice.set("Contact added ✓".into());
+        set_show_new.set(false);
+        set_tab.set("chats".into());
+        set_in_chat.set(true);
     };
 
     let send = {
@@ -342,9 +365,9 @@ fn App() -> impl IntoView {
     let note_bundle = invite.clone();
 
     view! {
-        <div class=format!("app {os_class}")>
+        <div class=move || format!("app {os_class} tab-{}", tab.get())>
             // ---------- Chats home: list only ----------
-            <section class="screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
+            <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
                 <div class="topbar">
                     <span class="conn">{move || status.get()}</span>
                     <button class="newchat" aria-label="New chat" on:click=move |_| set_show_new.set(true)>"✎"</button>
@@ -385,7 +408,7 @@ fn App() -> impl IntoView {
             </section>
 
             // ---------- Chat ----------
-            <section class="screen" class:hidden=move || !in_chat.get()>
+            <section class="screen chat-screen" class:hidden=move || !in_chat.get()>
                 <div class="topbar">
                     <button class="ghost back" on:click=move |_| set_in_chat.set(false)>"‹"</button>
                     <b>{move || contacts.get().get(active.get()).map(|c| {
@@ -514,7 +537,7 @@ fn App() -> impl IntoView {
                             <input placeholder="nocturne-XXXX-XXXX"
                                 prop:value=invite_in
                                 on:input=move |ev| set_invite_in.set(event_target_value(&ev)) />
-                            <button style="width:100%" on:click=move |ev| { add_contact(ev); set_show_new.set(false); }>"Start encrypted chat"</button>
+                            <button style="width:100%" on:click=add_contact>"Start encrypted chat"</button>
                             <button class="ghost" style="width:100%" on:click=move |_| {
                                 set_contacts.update(|list| {
                                     if !list.iter().any(|c| c.note_to_self) {
