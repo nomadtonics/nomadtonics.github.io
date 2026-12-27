@@ -4,6 +4,7 @@ members = [
     "crates/nocturne-core",
     "crates/nocturne-relay",
     "crates/nocturne-cli",
+    "crates/nocturne-ui",
 ]
 
 [workspace.package]

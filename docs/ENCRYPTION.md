@@ -41,3 +41,14 @@ Same code, same guarantees, any size.
   of scope for the prototype (mixnet-style delays are a research
   direction, with real latency costs).
 - Unaudited. Do not use for real secrets yet.
+
+## Pure-Rust client
+
+`crates/nocturne-ui` is a Leptos (reactive signals) UI compiled to
+WebAssembly — no JavaScript application code. It links
+`nocturne-core` directly, so ML-KEM-768 PQE runs on-device in the
+browser, in the Tauri desktop shell, and in the Tauri mobile shell
+from one codebase. Layout is responsive: two-pane on desktop,
+single-pane with full-screen chat on phones, safe-area aware.
+Build: `trunk build --release` in `crates/nocturne-ui`, output to
+`app/`, which the Tauri shell and the Axum relay serve.

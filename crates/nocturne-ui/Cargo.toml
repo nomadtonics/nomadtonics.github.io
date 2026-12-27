@@ -1,0 +1,17 @@
+[package]
+name = "nocturne-ui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Nocturne pure-Rust reactive UI (Leptos CSR -> WASM; Tauri shell for desktop/mobile)"
+
+[dependencies]
+leptos = { version = "0.8", features = ["csr"] }
+nocturne-core = { path = "../nocturne-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["Window", "Storage", "console"] }
+console_error_panic_hook = "0.1"
+# Browser entropy for rand/OsRng inside nocturne-core (ML-KEM keygen).
+getrandom = { version = "0.2", features = ["js"] }
