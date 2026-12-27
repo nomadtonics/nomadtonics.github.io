@@ -94,6 +94,10 @@ fn load_contacts() -> Vec<Contact> {
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
 }
+fn default_disappear() -> u64 {
+    get("nocturne.rust.default_disappear").and_then(|v| v.parse().ok()).unwrap_or(0)
+}
+
 fn save_contacts(list: &[Contact]) {
     if let Ok(raw) = serde_json::to_string(list) {
         set("nocturne.rust.contacts", &raw);
@@ -200,7 +204,7 @@ fn Onboarding() -> impl IntoView {
                             on:input=move |ev| set_name.set(event_target_value(&ev)) />
                         <button style="width:100%;margin-top:12px" on:click=move |_| {
                             let raw = recovery.get_untracked();
-                            if !raw.trim().starts_with("nocturne-recovery1.") {
+                            {
                                 let display = name.get_untracked();
                                 let display = if display.trim().is_empty() { "Nocturne user".to_string() } else { display.trim().to_string() };
                                 match Identity::from_phrase(&display, raw.trim()) {
@@ -212,22 +216,6 @@ fn Onboarding() -> impl IntoView {
                                     Err(_) => set_error.set("Those 24 words don't check out — verify spelling and order.".into()),
                                 }
                                 return;
-                            }
-                            let Some(encoded) = raw.trim().strip_prefix("nocturne-recovery1.") else {
-                                set_error.set("That recovery key does not look valid.".into()); return;
-                            };
-                            let Ok(bytes) = URL_SAFE_NO_PAD.decode(encoded) else {
-                                set_error.set("That recovery key does not look valid.".into()); return;
-                            };
-                            let Ok(json) = String::from_utf8(bytes) else {
-                                set_error.set("That recovery key does not look valid.".into()); return;
-                            };
-                            match Identity::import_secret(&json) {
-                                Ok(restored) => {
-                                    set("nocturne.rust.identity", &restored.export_secret());
-                                    if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
-                                }
-                                Err(_) => set_error.set("Recovery key check failed.".into()),
                             }
                         }>"Log in"</button>
                         <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| set_mode.set("welcome".into())>"‹ Back"</button>
@@ -292,6 +280,7 @@ fn App() -> impl IntoView {
     let (profile_page, set_profile_page) = signal("main".to_string());
     let (fresh_invite, set_fresh_invite) = signal(String::new());
     let (theme, set_theme) = signal(get("nocturne.rust.theme").unwrap_or_else(|| "dark".into()));
+    let (default_timer, set_default_timer) = signal(default_disappear());
     let os_class = {
         let ua = web_sys::window().map(|w| w.navigator().user_agent().unwrap_or_default()).unwrap_or_default();
         if ua.contains("iPhone") || ua.contains("iPad") || ua.contains("Macintosh") { "ios" }
@@ -375,7 +364,7 @@ fn App() -> impl IntoView {
                                         let existing = list.remove(pos);
                                         list.insert(0, existing);
                                     } else {
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: 0 });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear() });
                                     }
                                     save_contacts(list);
                                 });
@@ -416,7 +405,7 @@ fn App() -> impl IntoView {
                 let existing = list.remove(pos);
                 list.insert(0, existing);
             } else {
-                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: 0 });
+                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear() });
             }
             save_contacts(list);
         });
@@ -643,7 +632,7 @@ fn App() -> impl IntoView {
                 <div class="card options" class:hidden=move || profile_page.get() != "main">
                     {[("🎟️","Invite","Generate a fresh one-time code","invite"),
                       ("👤","Profile","Name and avatar","profile"),
-                      ("🔑","Recovery key","Log back in on any device","recovery"),
+                      ("🔑","Recovery words","Your 24 words","recovery"),
                       ("🔒","Privacy & security","Encryption, blocked chats","privacy"),
                       ("🔔","Notifications & appearance","Alerts and theme","settings"),
                       ("ℹ️","About & help","Version and guidance","about")].iter().map(|(icon,title,sub,page)| {
@@ -658,7 +647,7 @@ fn App() -> impl IntoView {
                 <div class="topbar" class:hidden=move || profile_page.get() == "main">
                     <button class="ghost back" on:click=move |_| set_profile_page.set("main".into())>"‹"</button>
                     <b>{move || match profile_page.get().as_str() {
-                        "invite" => "Invite", "profile" => "Profile", "recovery" => "Recovery key",
+                        "invite" => "Invite", "profile" => "Profile", "recovery" => "Recovery words",
                         "privacy" => "Privacy & security", "settings" => "Notifications & appearance",
                         _ => "About & help",
                     }}</b><span></span>
@@ -692,7 +681,7 @@ fn App() -> impl IntoView {
                     }>"📋 Copy invite code"</button>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="card" class:hidden=move || profile_page.get() != "profile" && profile_page.get() != "recovery">
+                <div class="card" class:hidden=move || profile_page.get() != "profile">
                     <h3>"👤 Profile"</h3>
                     <label class="sub">"Display name"</label>
                     <div style="display:flex;gap:8px">
@@ -709,36 +698,52 @@ fn App() -> impl IntoView {
                             }>{e.clone()}</button> }
                         }).collect_view()}
                     </div>
-                    <h3>"🔑 Recovery key"</h3>
-                    <p class="sub">"Logs you back into this exact account on any device. Anyone with it IS you — keep it offline and secret."</p>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="card" class:hidden=move || profile_page.get() != "recovery">
+                    <h3>"🔑 Recovery words"</h3>
+                    <p class="sub">"Your 24 words log you back into this exact account on any device. Anyone with them IS you — keep them offline and secret."</p>
                     <button class="ghost" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
-                        {move || if show_recovery.get() { "Hide recovery key" } else { "Show recovery key" }}
+                        {move || if show_recovery.get() { "Hide 24 words" } else { "Show 24 words" }}
                     </button>
-                    {move || show_recovery.get().then(|| view! {
-                        <textarea rows="4" readonly prop:value=format!("nocturne-recovery1.{}", URL_SAFE_NO_PAD.encode(recovery_secret.as_bytes())) />
+                    {move || show_recovery.get().then(|| {
+                        match get("nocturne.rust.phrase") {
+                            Some(phrase) => view! { <div class="word-grid">
+                                {phrase.split_whitespace().enumerate().map(|(i,w)| view! {
+                                    <div class="word"><span>{i+1}</span>{w.to_string()}</div>
+                                }).collect_view()}
+                            </div> }.into_any(),
+                            None => view! { <p class="sub" style="white-space:normal">"This account was created before 24-word recovery. Log out and sign up to get your 24 words."</p> }.into_any(),
+                        }
                     })}
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="card" class:hidden=move || profile_page.get() != "privacy" && profile_page.get() != "settings" && profile_page.get() != "about">
-                    <h3>"⚙️ Settings"</h3>
+                <div class="card" class:hidden=move || profile_page.get() != "privacy">
+                    <h3>"🔒 Privacy & security"</h3>
                     <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
                     <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts."</p>
                     <p class="sub">"Storage: identity, contacts and chats live only on this device."</p>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap">
-                        <button class="ghost" on:click=move |_| {
-                            let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
-                            set("nocturne.rust.theme", next);
-                            set_theme.set(next.into());
-                        }>{move || if theme.get() == "dark" { "☀️ Light theme" } else { "🌙 Dark theme" }}</button>
-                        <button class="ghost" on:click=move |_| {
-                            let _ = js_sys::eval("if(window.Notification)Notification.requestPermission()");
-                            set_notice.set("Notifications requested — allow them in your browser.".into());
-                        }>"🔔 Enable notifications"</button>
-                        <button class="ghost" on:click=move |_| {
-                            let code = short_invite.get_untracked();
-                            let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({code:?})"));
-                            set_notice.set("Invite code copied ✓".into());
-                        }>"📋 Copy invite code"</button>
+                    <label class="sub">"⏳ Default disappearing messages (all chats)"</label>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+                        {[(0u64,"Off"),(300,"5 min"),(3600,"1 hour"),(86400,"1 day"),(604800,"1 week")].iter().map(|(secs,label)| {
+                            let secs = *secs;
+                            view! { <button class="ghost" class:on=move || default_timer.get() == secs
+                                on:click=move |_| {
+                                    set("nocturne.rust.default_disappear", &secs.to_string());
+                                    set_default_timer.set(secs);
+                                    set_contacts.update(|list| {
+                                        for c in list.iter_mut() {
+                                            c.disappear_secs = secs;
+                                            if secs > 0 {
+                                                let cutoff = now_ms() - (secs as f64) * 1000.0;
+                                                c.messages.retain(|m| m.ts >= cutoff);
+                                            }
+                                        }
+                                        save_contacts(list);
+                                    });
+                                    set_notice.set(if secs == 0 { "Default disappearing: off".into() } else { "Default disappearing on for all chats ⏳".into() });
+                                }>{*label}</button> }
+                        }).collect_view()}
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
                         <button class="ghost danger" on:click=move |_| {
@@ -761,11 +766,29 @@ fn App() -> impl IntoView {
                             if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
                         }>"Log out"</button>
                     </div>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="card" class:hidden=move || profile_page.get() != "settings">
+                    <h3>"🔔 Notifications & appearance"</h3>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                        <button class="ghost" on:click=move |_| {
+                            let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
+                            set("nocturne.rust.theme", next);
+                            set_theme.set(next.into());
+                        }>{move || if theme.get() == "dark" { "☀️ Light theme" } else { "🌙 Dark theme" }}</button>
+                        <button class="ghost" on:click=move |_| {
+                            let _ = js_sys::eval("if(window.Notification)Notification.requestPermission()");
+                            set_notice.set("Notifications requested — allow them in your browser.".into());
+                        }>"🔔 Enable notifications"</button>
+                    </div>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="card" class:hidden=move || profile_page.get() != "about">
                     <h3>"ℹ️ About"</h3>
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
                     <p class="sub">"Version 0.4.0 · prototype, unaudited."</p>
                     <h3>"❓ Help"</h3>
-                    <p class="sub">"Share your invite code, paste theirs via ＋. 👥 groups include all contacts. 📝 Note to self never leaves this device. Save your recovery key — it is the only way back in."</p>
+                    <p class="sub">"Share your invite code, paste theirs via ＋. 👥 groups include all contacts. 📝 Note to self never leaves this device. Save your 24 recovery words — they are the only way back in."</p>
                 </div>
             </section>
 
@@ -787,7 +810,7 @@ fn App() -> impl IntoView {
                                         let bundle = serde_json::from_str::<PublicBundle>(
                                             &String::from_utf8(URL_SAFE_NO_PAD.decode(note_bundle.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
                                         ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: 0 });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear() });
                                         save_contacts(list);
                                     }
                                 });
@@ -807,7 +830,7 @@ fn App() -> impl IntoView {
                                         if members.len() < 2 { set_notice.set("Add at least 2 contacts first.".into()); return; }
                                         let anchor = members[0].clone();
                                         list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
-                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: 0 });
+                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear() });
                                         save_contacts(list);
                                     });
                                     set_group_name_in.set(String::new()); set_show_new.set(false);
@@ -838,7 +861,7 @@ fn App() -> impl IntoView {
                             }>"Clear messages"</button>
                             <label class="sub">"⏳ Disappearing messages"</label>
                             <div style="display:flex;gap:6px;flex-wrap:wrap">
-                                {[(0u64,"Off"),(3600,"1 hour"),(86400,"1 day"),(604800,"1 week")].iter().map(|(secs,label)| {
+                                {[(0u64,"Off"),(300,"5 min"),(3600,"1 hour"),(86400,"1 day"),(604800,"1 week")].iter().map(|(secs,label)| {
                                     let secs = *secs;
                                     view! { <button class="ghost" class:on=move || contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0) == secs
                                         on:click=move |_| {
@@ -955,7 +978,7 @@ fn handle_incoming(
                 } else {
                     list.push(Contact {
                         bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms() }],
-                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: 0,
+                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(),
                     });
                 }
                 save_contacts(list);
@@ -982,7 +1005,7 @@ fn handle_incoming(
                     members: vec![],
                     note_to_self: false,
                     blocked: false,
-                    disappear_secs: 0,
+                    disappear_secs: default_disappear(),
                 });
             }
             save_contacts(list);
