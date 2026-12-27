@@ -621,6 +621,12 @@ fn App() -> impl IntoView {
             }
         });
     };
+    Effect::new(move |_| {
+        let _ = in_chat.get();
+        let _ = active.get();
+        let _ = contacts.get().get(active.get_untracked()).map(|c| c.messages.len());
+        let _ = js_sys::eval("[0,50,200,600,1200].forEach(t=>setTimeout(()=>{var e=document.getElementById('msgs');if(e&&e.lastElementChild)e.lastElementChild.scrollIntoView({block:'end'});},t))");
+    });
     let note_bundle = invite.clone();
 
     let identity_secret = identity.export_secret();
