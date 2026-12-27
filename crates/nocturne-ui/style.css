@@ -191,3 +191,8 @@ input,button{height:44px}
 .msg-menu-backdrop{position:fixed;inset:0;z-index:60;background:transparent}
 .msg-menu{position:fixed;width:260px;max-width:calc(100vw - 16px);background:var(--panel,#161b33);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 18px 50px rgba(0,0,0,.5);z-index:61}
 .theme-light .msg-menu{background:#fff}
+.msg-menu{width:228px;padding:8px;border-radius:14px}
+.msg-menu h3{font-size:14px;margin:2px 4px}
+.msg-menu .ghost{padding:8px 10px;font-size:14px;text-align:left}
+.msg-menu .sub{font-size:12px;margin:2px 4px;white-space:normal;word-break:break-word}
+.msg{touch-action:pan-y;will-change:transform}

@@ -756,10 +756,18 @@ fn App() -> impl IntoView {
                             view! {
                             <div id=format!("msg-{idx}") class=if m.mine { "msg me" } else { "msg them" }
                                 on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_press_ts.set(now_ms()); }
+                                on:pointermove=move |ev| {
+                                    let dx = (ev.client_x() as f64) - touch_x.get_untracked();
+                                    if dx < 0.0 && dx > -90.0 {
+                                        let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e)e.style.transform='translateX({dx}px)'"));
+                                    }
+                                }
                                 on:pointerup=move |ev| {
+                                    let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e){{e.style.transition='transform .18s';e.style.transform='';setTimeout(()=>e.style.transition='',200);}}"));
                                     if (ev.client_x() as f64) - touch_x.get_untracked() < -60.0 {
                                         set_reply_quote.set(msg_text.clone());
                                     } else if now_ms() - press_ts.get_untracked() > 450.0 {
+                                        set_msg_menu_pos.set((ev.client_x(), ev.client_y()));
                                         set_selected_msg.set(Some(idx));
                                     }
                                 }
