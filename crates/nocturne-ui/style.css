@@ -77,3 +77,18 @@ button.danger{color:#ff8a8a;border-color:rgba(255,100,100,.4)}
 ::-webkit-scrollbar-thumb{background:var(--panel2);border-radius:8px}
 ::-webkit-scrollbar-track{background:transparent}
 .empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:100%}
+/* iOS Liquid Glass floating tab bar */
+.app.ios .tabbar{
+  margin:0 28px calc(10px + env(safe-area-inset-bottom));
+  border:1px solid rgba(255,255,255,.14);
+  border-radius:999px;
+  background:rgba(38,40,52,.55);
+  backdrop-filter:blur(22px) saturate(180%);
+  -webkit-backdrop-filter:blur(22px) saturate(180%);
+  box-shadow:0 14px 40px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.18);
+  padding:5px;
+}
+.app.ios .tab{border-radius:999px;color:#d7d9e6;padding:7px 0 5px;min-height:58px;transition:background .2s}
+.app.ios .tab.on{background:rgba(8,9,16,.72);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.app.ios .tabicon{font-size:24px;filter:grayscale(1) brightness(2.2)}
+@media(min-width:900px){.app.ios .tabbar{margin:0 14px 12px}}
