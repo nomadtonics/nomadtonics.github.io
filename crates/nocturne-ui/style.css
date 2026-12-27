@@ -156,3 +156,9 @@ input,button{height:44px}
 .msg .reaction{position:absolute;bottom:-10px;right:8px;background:#232847;border:1px solid rgba(255,255,255,.15);border-radius:999px;padding:1px 6px;font-size:13px}
 .msg .t.seen{color:#53bdeb}
 .reply-banner{display:flex;align-items:center;gap:8px;margin:8px 14px 0;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.07);font-size:13px}
+.msg{padding-right:30px}
+.msg-dots{position:absolute;top:2px;right:4px;background:transparent;border:0;color:inherit;opacity:.75;font-size:16px;line-height:1;padding:4px 6px;cursor:pointer;border-radius:999px}
+.msg-dots:hover{opacity:1;background:rgba(255,255,255,.12)}
+.sheet{max-height:85dvh;overflow-y:auto}
+.msg.flash{outline:2px solid #53bdeb;transition:outline .3s}
+.msg .quote{cursor:pointer}

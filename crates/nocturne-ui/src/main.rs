@@ -306,6 +306,8 @@ fn App() -> impl IntoView {
     let (default_timer, set_default_timer) = signal(default_disappear());
     let (selected_msg, set_selected_msg) = signal(Option::<usize>::None);
     let (reply_quote, set_reply_quote) = signal(String::new());
+    let (forward_text, set_forward_text) = signal(String::new());
+    let (touch_x, set_touch_x) = signal(0.0f64);
     let os_class = {
         let ua = web_sys::window().map(|w| w.navigator().user_agent().unwrap_or_default()).unwrap_or_default();
         if ua.contains("iPhone") || ua.contains("iPad") || ua.contains("Macintosh") { "ios" }
@@ -637,7 +639,12 @@ fn App() -> impl IntoView {
             </section>
 
             // ---------- Chat ----------
-            <section class="screen chat-screen" class:hidden=move || !in_chat.get()>
+            <section class="screen chat-screen" class:hidden=move || !in_chat.get()
+                on:pointerdown=move |ev| set_touch_x.set(ev.client_x() as f64)
+                on:pointerup=move |ev| {
+                    let start = touch_x.get_untracked();
+                    if start < 60.0 && (ev.client_x() as f64) - start > 80.0 { set_in_chat.set(false); }
+                }>
                 <div class="topbar">
                     <button class="ghost back" on:click=move |_| set_in_chat.set(false)>"‹"</button>
                     <b>{move || contacts.get().get(active.get()).map(|c| {
@@ -666,12 +673,25 @@ fn App() -> impl IntoView {
                     {move || contacts.get().get(active.get()).map(|contact| {
                         contact.messages.iter().enumerate().map(|(idx, m)| {
                             let quote = m.reply_to.clone();
+                            let quote_target = contact.messages.iter().position(|x| x.text == m.reply_to);
+                            let msg_text = m.text.clone();
                             let reaction = m.reaction.clone();
                             let ticks = if !m.mine { "" } else if m.seen > 0.0 { " ✓✓" } else if m.delivered > 0.0 { " ✓✓" } else { " ✓" };
                             let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
                             view! {
-                            <div class=if m.mine { "msg me" } else { "msg them" } on:click=move |_| set_selected_msg.set(Some(idx))>
-                                {(!quote.is_empty()).then(|| view! { <div class="quote">{quote}</div> })}
+                            <div id=format!("msg-{idx}") class=if m.mine { "msg me" } else { "msg them" }
+                                on:pointerdown=move |ev| set_touch_x.set(ev.client_x() as f64)
+                                on:pointerup=move |ev| {
+                                    if (ev.client_x() as f64) - touch_x.get_untracked() < -60.0 {
+                                        set_reply_quote.set(msg_text.clone());
+                                    }
+                                }>
+                                <button class="msg-dots" aria-label="Message options" on:click=move |ev| { ev.stop_propagation(); set_selected_msg.set(Some(idx)); }>"⋮"</button>
+                                {(!quote.is_empty()).then(|| view! { <div class="quote" on:click=move |_| {
+                                    if let Some(t) = quote_target {
+                                        let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
+                                    }
+                                }>{quote}</div> })}
                                 {m.text.clone()}
                                 <span class=tick_class>{fmt_time(m.ts)}{ticks}" 🔒"</span>
                                 {(!reaction.is_empty()).then(|| view! { <span class="reaction">{reaction}</span> })}
@@ -982,6 +1002,10 @@ fn App() -> impl IntoView {
                                 let text = msg.text.clone();
                                 move |_| { set_reply_quote.set(text.clone()); set_selected_msg.set(None); }
                             }>"↩ Reply"</button>
+                            <button class="ghost" style="width:100%" on:click={
+                                let text = msg.text.clone();
+                                move |_| { set_forward_text.set(text.clone()); set_selected_msg.set(None); }
+                            }>"↪ Forward"</button>
                             <h3 style="margin-top:14px">"ℹ️ Info"</h3>
                             <p class="sub">{if msg.mine { "Sent: " } else { "Received: " }}{fmt_full(msg.ts)}</p>
                             <p class="sub">"Delivered: "{fmt_full(msg.delivered)}</p>
@@ -989,6 +1013,39 @@ fn App() -> impl IntoView {
                         </div>
                     </div>
                 })
+            })}
+
+            {move || (!forward_text.get().is_empty()).then(|| {
+                let text = forward_text.get_untracked();
+                view! {
+                    <div class="sheet-backdrop" on:click=move |_| set_forward_text.set(String::new())>
+                        <div class="sheet" on:click=move |ev| ev.stop_propagation()>
+                            <div style="display:flex;align-items:center"><h3>"Forward to…"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_forward_text.set(String::new())>"✕"</button></div>
+                            {contacts.get_untracked().iter().enumerate().filter(|(_, c)| !c.note_to_self && c.group_name.is_none()).map(|(i, c)| {
+                                let bundle = c.bundle.clone();
+                                let name = c.bundle.display_name.clone();
+                                let text = text.clone();
+                                view! { <button class="ghost" style="width:100%;text-align:left" on:click=move |_| {
+                                    let secret = get("nocturne.rust.identity").unwrap_or_default();
+                                    let bundle = bundle.clone();
+                                    let fwd = format!("↪ Forwarded\n{}", text);
+                                    let payload = serde_json::json!({"mid": new_msg_id(), "text": fwd, "reply_to": ""}).to_string();
+                                    spawn_local(async move {
+                                        if let Ok(id) = Identity::import_secret(&secret) { send_one(&id, &bundle, &payload).await; }
+                                    });
+                                    set_contacts.update(|list| {
+                                        if let Some(c) = list.get_mut(i) {
+                                            c.messages.push(ChatMsg { text: fwd, mine: true, ts: now_ms(), id: new_msg_id(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() });
+                                        }
+                                        save_contacts(list);
+                                    });
+                                    set_forward_text.set(String::new());
+                                    set_notice.set("Forwarded ✓".into());
+                                }>{name}</button> }
+                            }).collect_view()}
+                        </div>
+                    </div>
+                }
             })}
 
             {move || show_options.get().then(|| {
