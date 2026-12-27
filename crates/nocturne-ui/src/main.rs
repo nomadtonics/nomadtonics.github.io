@@ -456,6 +456,7 @@ fn App() -> impl IntoView {
     }
 
     let add_contact = move |_| {
+        let my_id = load_identity().id();
         let raw = invite_in.get_untracked();
         let trimmed = raw.trim().to_string();
         if !trimmed.starts_with("nocturne-pq1.") {
@@ -468,6 +469,9 @@ fn App() -> impl IntoView {
                         let bundle = resp.json::<serde_json::Value>().await.ok()
                             .and_then(|v| serde_json::from_value::<PublicBundle>(v.get("bundle")?.clone()).ok());
                         match bundle {
+                            Some(bundle) if bundle.identity_id == my_id => {
+                                set_notice.set("That is your own invite — this browser is already logged in as that account. Open Nocturne in a different browser/profile (or log out) for the friend side.".into());
+                            }
                             Some(bundle) if bundle.verify().is_ok() => {
                                 set_contacts.update(|list| {
                                     if let Some(pos) = list.iter().position(|c| c.bundle.identity_id == bundle.identity_id && c.group_name.is_none()) {
@@ -625,7 +629,7 @@ fn App() -> impl IntoView {
                             save_contacts(list);
                         });
                     }
-                    Err(_) => set_notice.set("Encryption failed.".into()),
+                    Err(e) => set_notice.set(format!("Encryption failed: {e:?}")),
                 }
             });
         }
