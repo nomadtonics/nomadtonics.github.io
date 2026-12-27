@@ -60,6 +60,7 @@ fn handle(mut stream: TcpStream, state: Arc<Mutex<State>>) {
     let mut state = state.lock().expect("state lock");
 
     let (status, payload) = match (method.as_str(), segments.as_slice()) {
+        ("OPTIONS", _) => (200, json!({"ok": true})),
         ("GET", ["health"]) => (
             200,
             json!({
@@ -200,7 +201,7 @@ fn respond(stream: &mut TcpStream, status: u16, payload: Value) {
         _ => "Error",
     };
     let response = format!(
-        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\naccess-control-allow-origin: *\r\naccess-control-allow-methods: GET, POST, OPTIONS\r\naccess-control-allow-headers: content-type\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(response.as_bytes());
