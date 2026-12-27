@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0b0e1a">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -101,7 +102,7 @@ dialog label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
     <div class="card">
       <h3>Settings</h3>
       <div class="row">
-        <button class="ghost" id="installBtn" style="display:none">Install app</button>
+        <button class="ghost" id="installBtn">Install app</button>
         <button class="ghost" id="notifBtn">Enable notifications</button>
         <button class="ghost" id="renameBtn">Display name</button>
         <button class="danger" id="resetBtn">Reset identity</button>
@@ -321,8 +322,13 @@ $('clearBtn').onclick=()=>{if(confirm('Clear this chat on this device?')){contac
 $('deleteBtn').onclick=()=>{if(confirm('Delete this contact and chat?')){delete contacts[active];active=null;save();document.body.classList.remove('chatting');renderContacts();renderChat();$('opts').close()}};
 
 let deferredInstall=null;
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;$('installBtn').style.display=''});
-$('installBtn').onclick=async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$('installBtn').style.display='none'}};
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e});
+$('installBtn').onclick=async()=>{
+  if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;return}
+  const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+  alert(ios?'To install Nocturne on iPhone:\n\n1. Open this page in Safari\n2. Tap the Share button\n3. Tap "Add to Home Screen"\n4. Tap Add\n\nNocturne then opens full-screen from its icon.'
+    :'To install Nocturne:\n\nChrome/Edge: use the install icon in the address bar, or menu ⋮ → "Install Nocturne".\n\nIf you already installed it, this button does nothing more.');
+};
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
 (async()=>{await ensureIdentity();renderMe();renderNotifBtn();prune();renderContacts();renderChat();updateTitle();connect()})();
 </script>
