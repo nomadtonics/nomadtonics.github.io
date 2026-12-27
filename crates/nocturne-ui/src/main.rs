@@ -605,7 +605,7 @@ fn App() -> impl IntoView {
                                 let unread = contact.unread;
                                 let contact_avatar = contact.avatar.clone();
                                 view! {
-                                    <div class="contact" on:click={
+                                    <div class="contact" on:pointerup={
                                         let secret_json = identity_secret.clone();
                                         move |_| {
                                         set_active.set(i);

@@ -168,3 +168,5 @@ input,button{height:44px}
   .settings-topbar{background:transparent}
 }
 .msg{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.screen.scroll .topbar.settings-topbar{background:transparent;backdrop-filter:none;border-bottom:0}
+.contact{touch-action:manipulation}
