@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e1a">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nocturne">
 <title>Nocturne</title>
 <style>
 :root{--bg:#0b0e1a;--panel:#131830;--panel2:#1a2040;--text:#e8eaf6;--muted:#9aa3c7;--accent:#8b7cf6;--me:#3b2f7a;--them:#232a4d;--ok:#4ade80;--bad:#f87171;--line:#232a4d}
@@ -55,6 +61,13 @@ dialog label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
 .switch{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}
 .switch input{width:22px;height:22px;accent-color:var(--accent)}
 @media(max-width:760px){
+  header{position:sticky;top:0;z-index:5}
+  #composer{position:sticky;bottom:0}
+  #composer input{border-radius:999px;padding:14px 18px}
+  #send{border-radius:999px;padding:12px 20px}
+  .contact{min-height:68px}
+  .card button{min-height:48px}
+  #chathead{position:sticky;top:0;z-index:5}
   #sidebar{width:100%;border-right:0}
   #chat{display:none}
   body.chatting #sidebar{display:none}
@@ -88,6 +101,7 @@ dialog label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
     <div class="card">
       <h3>Settings</h3>
       <div class="row">
+        <button class="ghost" id="installBtn" style="display:none">Install app</button>
         <button class="ghost" id="notifBtn">Enable notifications</button>
         <button class="ghost" id="renameBtn">Display name</button>
         <button class="danger" id="resetBtn">Reset identity</button>
@@ -212,6 +226,7 @@ function notify(c,msg){
   updateTitle();
   if(navigator.vibrate)navigator.vibrate(120);
   if(document.visibilityState==='visible'&&active===c.id)return;
+  if(window.__TAURI__&&window.__TAURI__.notification){window.__TAURI__.notification.sendNotification({title:'🌙 '+c.name,body:msg.text});return}
   if('Notification' in window&&Notification.permission==='granted'){
     const n=new Notification('🌙 '+c.name,{body:msg.text,tag:'nocturne-'+c.id});
     n.onclick=()=>{window.focus();active=c.id;c.unread=0;save();document.body.classList.add('chatting');renderContacts();renderChat();updateTitle();n.close()};
@@ -291,6 +306,10 @@ $('showCt').onchange=e=>{showCt=e.target.checked;store.set('showCt',showCt);rend
 $('clearBtn').onclick=()=>{if(confirm('Clear this chat on this device?')){contacts[active].msgs=[];save();renderContacts();renderChat();$('opts').close()}};
 $('deleteBtn').onclick=()=>{if(confirm('Delete this contact and chat?')){delete contacts[active];active=null;save();document.body.classList.remove('chatting');renderContacts();renderChat();$('opts').close()}};
 
+let deferredInstall=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;$('installBtn').style.display=''});
+$('installBtn').onclick=async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$('installBtn').style.display='none'}};
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
 (async()=>{await ensureIdentity();renderMe();renderNotifBtn();prune();renderContacts();renderChat();updateTitle();connect()})();
 </script>
 </body>

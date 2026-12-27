@@ -1,0 +1,1 @@
+{"name":"Nocturne","short_name":"Nocturne","description":"Quantum-safe encrypted messaging. No phone, no email.","start_url":"/","scope":"/","display":"standalone","orientation":"portrait","background_color":"#0b0e1a","theme_color":"#0b0e1a","icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]}

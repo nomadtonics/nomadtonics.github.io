@@ -19,6 +19,9 @@ use serde_json::{json, Value};
 
 /// The Nocturne web app, embedded so one URL serves app + relay.
 const APP_HTML: &str = include_str!("../../../index.html");
+const MANIFEST: &str = include_str!("../../../manifest.webmanifest");
+const SERVICE_WORKER: &str = include_str!("../../../sw.js");
+const ICON: &str = include_str!("../../../icon.svg");
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -60,8 +63,16 @@ fn handle(mut stream: TcpStream, state: Arc<Mutex<State>>) {
         return respond(&mut stream, 400, json!({"error": "bad request"}));
     };
     let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
-    if method == "GET" && (path == "/" || path == "/index.html") {
-        return respond_html(&mut stream, APP_HTML);
+    if method == "GET" {
+        match path.as_str() {
+            "/" | "/index.html" => return respond_html(&mut stream, APP_HTML),
+            "/manifest.webmanifest" => {
+                return respond_text(&mut stream, "application/manifest+json", MANIFEST)
+            }
+            "/sw.js" => return respond_text(&mut stream, "text/javascript", SERVICE_WORKER),
+            "/icon.svg" => return respond_text(&mut stream, "image/svg+xml", ICON),
+            _ => {}
+        }
     }
     let mut state = state.lock().expect("state lock");
 
@@ -197,9 +208,13 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn respond_html(stream: &mut TcpStream, html: &str) {
+    respond_text(stream, "text/html; charset=utf-8", html);
+}
+
+fn respond_text(stream: &mut TcpStream, content_type: &str, body: &str) {
     let response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{html}",
-        html.len()
+        "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
     );
     let _ = stream.write_all(response.as_bytes());
 }
