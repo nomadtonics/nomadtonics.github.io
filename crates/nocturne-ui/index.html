@@ -7,6 +7,18 @@
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Nocturne — pure Rust, post-quantum</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nocturne">
+<script>
+window.__nocturnePrompt=null;
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__nocturnePrompt=e;});
+window.__nocturneInstall=function(){if(window.__nocturnePrompt){window.__nocturnePrompt.prompt();window.__nocturnePrompt=null;}};
+if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}
+</script>
 <link data-trunk rel="rust" data-wasm-opt="z">
 <link data-trunk rel="css" href="style.css">
 </head>

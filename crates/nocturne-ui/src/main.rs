@@ -27,6 +27,25 @@ struct ChatMsg {
     mine: bool,
     #[serde(default)]
     ts: f64,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    delivered: f64,
+    #[serde(default)]
+    seen: f64,
+    #[serde(default)]
+    reaction: String,
+    #[serde(default)]
+    reply_to: String,
+}
+
+fn new_msg_id() -> String {
+    format!("{}-{}", now_ms() as u64, (js_sys::Math::random() * 1e9) as u64)
+}
+fn fmt_full(ts: f64) -> String {
+    if ts <= 0.0 { return "—".into(); }
+    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ts));
+    format!("{}-{:02}-{:02} {:02}:{:02}", d.get_full_year(), d.get_month() + 1, d.get_date(), d.get_hours(), d.get_minutes())
 }
 
 fn now_ms() -> f64 {
@@ -285,6 +304,8 @@ fn App() -> impl IntoView {
     let (fresh_invite, set_fresh_invite) = signal(String::new());
     let (theme, set_theme) = signal(get("nocturne.rust.theme").unwrap_or_else(|| "dark".into()));
     let (default_timer, set_default_timer) = signal(default_disappear());
+    let (selected_msg, set_selected_msg) = signal(Option::<usize>::None);
+    let (reply_quote, set_reply_quote) = signal(String::new());
     let os_class = {
         let ua = web_sys::window().map(|w| w.navigator().user_agent().unwrap_or_default()).unwrap_or_default();
         if ua.contains("iPhone") || ua.contains("iPad") || ua.contains("Macintosh") { "ios" }
@@ -306,7 +327,7 @@ fn App() -> impl IntoView {
             );
             if let Ok(mut ws) = WebSocket::open(&ws_url) {
                 while let Some(Ok(Message::Text(text))) = ws.next().await {
-                    handle_incoming(&text, &my_id, set_contacts);
+                    handle_incoming(&text, &my_id, set_contacts, &identity);
                 }
             }
             set_status.set("● reconnecting…".into());
@@ -331,6 +352,7 @@ fn App() -> impl IntoView {
     // Polling fallback every 15s (also collects queued envelopes).
     {
         let my_id = my_id.clone();
+        let identity = identity.clone();
         spawn_local(async move {
             loop {
                 if let Ok(resp) =
@@ -339,7 +361,7 @@ fn App() -> impl IntoView {
                     if let Ok(data) = resp.json::<serde_json::Value>().await {
                         if let Some(items) = data.get("envelopes").and_then(|v| v.as_array()) {
                             for item in items {
-                                handle_incoming(&item.to_string(), &my_id, set_contacts);
+                                handle_incoming(&item.to_string(), &my_id, set_contacts, &identity);
                             }
                         }
                     }
@@ -449,10 +471,13 @@ fn App() -> impl IntoView {
                 return;
             };
             set_draft.set(String::new());
+            let mid = new_msg_id();
+            let reply_to = reply_quote.get_untracked();
+            set_reply_quote.set(String::new());
             if contact.note_to_self {
                 set_contacts.update(|list| {
                     if let Some(c) = list.iter_mut().find(|c| c.note_to_self) {
-                        c.messages.push(ChatMsg { text, mine: true, ts: now_ms() });
+                        c.messages.push(ChatMsg { text, mine: true, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() });
                     }
                     save_contacts(list);
                 });
@@ -470,7 +495,7 @@ fn App() -> impl IntoView {
                     }
                     set_contacts.update(|list| {
                         if let Some(c) = list.iter_mut().find(|c| c.group_name == contact.group_name && c.bundle.identity_id == contact.bundle.identity_id) {
-                            c.messages.push(ChatMsg { text, mine: true, ts: now_ms() });
+                            c.messages.push(ChatMsg { text, mine: true, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() });
                         }
                         save_contacts(list);
                     });
@@ -490,7 +515,8 @@ fn App() -> impl IntoView {
                     set_notice.set("No prekeys left for them — ask them to open Nocturne.".into());
                     return;
                 };
-                match encrypt_to_prekey(&identity, &contact.bundle, &prekey, &text) {
+                let payload = serde_json::json!({"mid": mid, "text": text, "reply_to": reply_to}).to_string();
+                match encrypt_to_prekey(&identity, &contact.bundle, &prekey, &payload) {
                     Ok(envelope) => {
                         let body = serde_json::json!({
                             "recipient_id": contact.bundle.identity_id,
@@ -505,7 +531,7 @@ fn App() -> impl IntoView {
                                 .iter_mut()
                                 .find(|c| c.bundle.identity_id == contact.bundle.identity_id)
                             {
-                                c.messages.push(ChatMsg { text, mine: true, ts: now_ms() });
+                                c.messages.push(ChatMsg { text, mine: true, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() });
                             }
                             save_contacts(list);
                         });
@@ -530,6 +556,7 @@ fn App() -> impl IntoView {
     };
     let note_bundle = invite.clone();
 
+    let identity_secret = identity.export_secret();
     view! {
         <div class=move || format!("app {os_class} tab-{} theme-{}", tab.get(), theme.get())>
             // ---------- Chats home: list only ----------
@@ -564,14 +591,40 @@ fn App() -> impl IntoView {
                                     else { name.chars().next().unwrap_or('?').to_string() };
                                 let unread = contact.unread;
                                 view! {
-                                    <div class="contact" on:click=move |_| {
+                                    <div class="contact" on:click={
+                                        let secret_json = identity_secret.clone();
+                                        move |_| {
                                         set_active.set(i);
                                         set_in_chat.set(true);
+                                        let mut seen_ids: Vec<String> = vec![];
+                                        let mut bundle = None;
                                         set_contacts.update(|list| {
-                                            if let Some(c) = list.get_mut(i) { c.unread = 0; }
+                                            if let Some(c) = list.get_mut(i) {
+                                                c.unread = 0;
+                                                bundle = Some(c.bundle.clone());
+                                                for m in c.messages.iter_mut() {
+                                                    if !m.mine && !m.id.is_empty() && m.seen == 0.0 {
+                                                        m.seen = now_ms();
+                                                        seen_ids.push(m.id.clone());
+                                                    }
+                                                }
+                                            }
                                             save_contacts(list);
                                         });
-                                    }>
+                                        if let Some(bundle) = bundle {
+                                            if !seen_ids.is_empty() {
+                                                let secret_json = secret_json.clone();
+                                                spawn_local(async move {
+                                                    if let Ok(id) = Identity::import_secret(&secret_json) {
+                                                        for mid in seen_ids {
+                                                            let payload = serde_json::json!({"receipt": {"mid": mid, "kind": "seen"}}).to_string();
+                                                            send_one(&id, &bundle, &payload).await;
+                                                        }
+                                                    }
+                                                });
+                                            }
+                                        }
+                                    }}>
                                         <div class="avatar">{icon}</div>
                                         <div style="min-width:0;flex:1"><b>{name}</b><div class="sub">{last}</div></div>
                                         {(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
@@ -611,14 +664,25 @@ fn App() -> impl IntoView {
                 }}
                 <div id="msgs" class:hidden=move || contacts.get().is_empty()>
                     {move || contacts.get().get(active.get()).map(|contact| {
-                        contact.messages.iter().map(|m| view! {
-                            <div class=if m.mine { "msg me" } else { "msg them" }>
+                        contact.messages.iter().enumerate().map(|(idx, m)| {
+                            let quote = m.reply_to.clone();
+                            let reaction = m.reaction.clone();
+                            let ticks = if !m.mine { "" } else if m.seen > 0.0 { " ✓✓" } else if m.delivered > 0.0 { " ✓✓" } else { " ✓" };
+                            let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
+                            view! {
+                            <div class=if m.mine { "msg me" } else { "msg them" } on:click=move |_| set_selected_msg.set(Some(idx))>
+                                {(!quote.is_empty()).then(|| view! { <div class="quote">{quote}</div> })}
                                 {m.text.clone()}
-                                <span class="t">{fmt_time(m.ts)}" 🔒"</span>
+                                <span class=tick_class>{fmt_time(m.ts)}{ticks}" 🔒"</span>
+                                {(!reaction.is_empty()).then(|| view! { <span class="reaction">{reaction}</span> })}
                             </div>
-                        }).collect_view()
+                        }}).collect_view()
                     })}
                 </div>
+                {move || (!reply_quote.get().is_empty()).then(|| view! {
+                    <div class="reply-banner"><span>"↩ "{reply_quote.get()}</span>
+                        <button class="ghost" style="border:0;margin-left:auto" on:click=move |_| set_reply_quote.set(String::new())>"✕"</button></div>
+                })}
                 <div id="composer" class:hidden=move || contacts.get().is_empty()>
                     <input placeholder="Message…"
                         prop:value=draft
@@ -804,6 +868,10 @@ fn App() -> impl IntoView {
                             set_theme.set(next.into());
                         }>{move || if theme.get() == "dark" { "☀️ Light theme" } else { "🌙 Dark theme" }}</button>
                         <button class="ghost" on:click=move |_| {
+                            let _ = js_sys::eval("window.__nocturneInstall&&window.__nocturneInstall()");
+                            set_notice.set("If no install prompt appeared: browser menu → Install app / Add to Home Screen.".into());
+                        }>"📲 Install Nocturne"</button>
+                        <button class="ghost" on:click=move |_| {
                             let _ = js_sys::eval("if(window.Notification)Notification.requestPermission()");
                             set_notice.set("Notifications requested — allow them in your browser.".into());
                         }>"🔔 Enable notifications"</button>
@@ -867,6 +935,57 @@ fn App() -> impl IntoView {
                         </div>
                     </div>
                 }
+            })}
+
+            {move || selected_msg.get().and_then(|idx| {
+                let contact = contacts.get_untracked().get(active.get_untracked()).cloned()?;
+                let msg = contact.messages.get(idx).cloned()?;
+                let secret_json = get("nocturne.rust.identity").unwrap_or_default();
+                Some(view! {
+                    <div class="sheet-backdrop" on:click=move |_| set_selected_msg.set(None)>
+                        <div class="sheet" on:click=move |ev| ev.stop_propagation()>
+                            <div style="display:flex;align-items:center"><h3>"Message"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_selected_msg.set(None)>"✕"</button></div>
+                            <div style="display:flex;gap:8px;justify-content:center;font-size:26px;margin:8px 0">
+                                {["❤️","😂","😮","😢","🙏","🔥"].iter().map(|e| {
+                                    let e = e.to_string();
+                                    let msg_id = msg.id.clone();
+                                    let bundle = contact.bundle.clone();
+                                    let can_send_note_to_self = contact.note_to_self;
+                                    let can_send_group_name = contact.group_name.clone();
+                                    let secret_json = secret_json.clone();
+                                    view! { <button class="ghost" style="border:0;font-size:26px;padding:4px" on:click=move |_| {
+                                        let emoji = e.clone();
+                                        set_contacts.update(|list| {
+                                            if let Some(c) = list.get_mut(active.get_untracked()) {
+                                                if let Some(m) = c.messages.get_mut(idx) { m.reaction = emoji.clone(); }
+                                            }
+                                            save_contacts(list);
+                                        });
+                                        if !msg_id.is_empty() && !can_send_note_to_self && can_send_group_name.is_none() {
+                                            let payload = serde_json::json!({"reaction": {"mid": msg_id, "emoji": emoji}}).to_string();
+                                            let bundle = bundle.clone();
+                                            let secret_json = secret_json.clone();
+                                            spawn_local(async move {
+                                                if let Ok(id) = Identity::import_secret(&secret_json) {
+                                                    send_one(&id, &bundle, &payload).await;
+                                                }
+                                            });
+                                        }
+                                        set_selected_msg.set(None);
+                                    }>{e.clone()}</button> }
+                                }).collect_view()}
+                            </div>
+                            <button class="ghost" style="width:100%" on:click={
+                                let text = msg.text.clone();
+                                move |_| { set_reply_quote.set(text.clone()); set_selected_msg.set(None); }
+                            }>"↩ Reply"</button>
+                            <h3 style="margin-top:14px">"ℹ️ Info"</h3>
+                            <p class="sub">{if msg.mine { "Sent: " } else { "Received: " }}{fmt_full(msg.ts)}</p>
+                            <p class="sub">"Delivered: "{fmt_full(msg.delivered)}</p>
+                            <p class="sub">"Seen: "{fmt_full(msg.seen)}</p>
+                        </div>
+                    </div>
+                })
             })}
 
             {move || show_options.get().then(|| {
@@ -977,6 +1096,7 @@ fn handle_incoming(
     raw: &str,
     my_id: &str,
     set_contacts: WriteSignal<Vec<Contact>>,
+    identity: &Rc<Identity>,
 ) {
     let Ok(item) = serde_json::from_str::<serde_json::Value>(raw) else { return };
     let Some(env_raw) = item.get("envelope").and_then(|v| v.as_str()) else { return };
@@ -986,12 +1106,52 @@ fn handle_incoming(
     save_prekeys(&secrets);
     let Ok(secret) = PrekeySecret::import_secret(&secret_json) else { return };
     if let Ok((sender, raw_text)) = decrypt_with_prekey(my_id, secret, &envelope) {
-        let (text, group) = match serde_json::from_str::<serde_json::Value>(&raw_text) {
-            Ok(v) if v.get("group").is_some() => (
+        let parsed = serde_json::from_str::<serde_json::Value>(&raw_text).ok();
+        // Receipts and reactions update existing messages, no new bubble.
+        if let Some(v) = &parsed {
+            if let Some(r) = v.get("receipt") {
+                let mid = r.get("mid").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+                let kind = r.get("kind").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+                set_contacts.update(|list| {
+                    for c in list.iter_mut() {
+                        for m in c.messages.iter_mut() {
+                            if m.id == mid && !mid.is_empty() {
+                                if kind == "seen" { m.seen = now_ms(); if m.delivered == 0.0 { m.delivered = m.seen; } }
+                                else { m.delivered = now_ms(); }
+                            }
+                        }
+                    }
+                    save_contacts(list);
+                });
+                return;
+            }
+            if let Some(r) = v.get("reaction") {
+                let mid = r.get("mid").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+                let emoji = r.get("emoji").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+                set_contacts.update(|list| {
+                    for c in list.iter_mut() {
+                        for m in c.messages.iter_mut() {
+                            if m.id == mid && !mid.is_empty() { m.reaction = emoji.clone(); }
+                        }
+                    }
+                    save_contacts(list);
+                });
+                return;
+            }
+        }
+        let (text, group, mid, reply_to) = match &parsed {
+            Some(v) if v.get("group").is_some() => (
                 v.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
                 Some(v.get("group").cloned().unwrap_or_default()),
+                String::new(), String::new(),
             ),
-            _ => (raw_text, None),
+            Some(v) if v.get("mid").is_some() => (
+                v.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
+                None,
+                v.get("mid").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
+                v.get("reply_to").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
+            ),
+            _ => (raw_text.clone(), None, String::new(), String::new()),
         };
         if let Some(group) = group {
             let gname = group.get("name").and_then(|n| n.as_str()).unwrap_or("Group").to_string();
@@ -1000,11 +1160,11 @@ fn handle_incoming(
             let display = format!("{}: {}", sender.display_name, text);
             set_contacts.update(|list| {
                 if let Some(c) = list.iter_mut().find(|c| c.group_name.as_deref() == Some(&gname)) {
-                    c.messages.push(ChatMsg { text: display, mine: false, ts: now_ms() });
+                    c.messages.push(ChatMsg { text: display, mine: false, ts: now_ms(), id: String::new(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() });
                     c.unread += 1;
                 } else {
                     list.push(Contact {
-                        bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms() }],
+                        bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms(), id: String::new(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() }],
                         unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(),
                     });
                 }
@@ -1013,6 +1173,12 @@ fn handle_incoming(
             return;
         }
         notify(&sender.display_name, &text);
+        if !mid.is_empty() {
+            let identity = identity.clone();
+            let sender_bundle = sender.clone();
+            let receipt = serde_json::json!({"receipt": {"mid": mid, "kind": "delivered"}}).to_string();
+            spawn_local(async move { send_one(&identity, &sender_bundle, &receipt).await; });
+        }
         set_contacts.update(|list| {
             if list.iter().any(|c| c.bundle.identity_id == sender.identity_id && c.blocked) {
                 return;
@@ -1021,12 +1187,12 @@ fn handle_incoming(
                 .iter_mut()
                 .find(|c| c.bundle.identity_id == sender.identity_id)
             {
-                c.messages.push(ChatMsg { text, mine: false, ts: now_ms() });
+                c.messages.push(ChatMsg { text, mine: false, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() });
                 c.unread += 1;
             } else {
                 list.push(Contact {
                     bundle: sender,
-                    messages: vec![ChatMsg { text, mine: false, ts: now_ms() }],
+                    messages: vec![ChatMsg { text, mine: false, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() }],
                     unread: 1,
                     group_name: None,
                     members: vec![],
