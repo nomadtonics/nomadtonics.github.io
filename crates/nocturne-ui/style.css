@@ -72,3 +72,10 @@ main{display:flex;flex-direction:column;min-height:0}
   .app.tab-profile .chats-screen,.app.tab-profile .chat-screen{display:none!important}
   .app.tab-chats .tabbar{grid-column:1}
 }
+/* All app screens live in the left split; right split is chat/testing only */
+@media(min-width:900px){
+  .screen.scroll{grid-column:1;border-right:1px solid var(--line)}
+  .tabbar{grid-column:1!important}
+  .sheet-backdrop{justify-content:flex-start}
+  .sheet{width:360px}
+}
