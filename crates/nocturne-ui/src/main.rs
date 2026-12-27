@@ -108,6 +108,9 @@ async fn publish(identity: &Identity) {
 #[component]
 fn App() -> impl IntoView {
     let identity = load_identity();
+    let (show_settings, set_show_settings) = signal(false);
+    let (name_in, set_name_in) = signal(identity.display_name().to_string());
+    let (my_name, set_my_name) = signal(identity.display_name().to_string());
     let my_id = identity.id();
     let invite = format!(
         "nocturne-pq1.{}",
@@ -249,11 +252,59 @@ fn App() -> impl IntoView {
             <header>
                 <span>"🌙"</span><h1>"Nocturne"</h1>
                 <span class="status">{move || status.get()}</span>
+                <button class="ghost" on:click=move |_| set_show_settings.update(|v| *v = !*v)>"⚙️ Profile & settings"</button>
             </header>
+            
+            {let secret = identity.export_secret(); let my_id = my_id.clone(); let invite = invite.clone(); move || show_settings.get().then(|| {
+                let secret = secret.clone();
+                let save_name = move |_| {
+                    let name = name_in.get_untracked().trim().to_string();
+                    if name.is_empty() { return; }
+                    // Re-sign bundle under the new name, same keys/fingerprint.
+                    let mut updated = Identity::import_secret(&secret).unwrap();
+                    updated.set_display_name(name.clone());
+                    set("nocturne.rust.identity", &updated.export_secret());
+                    set_my_name.set(name);
+                    set_notice.set("Name saved. Reload to republish your bundle.".into());
+                    spawn_local(async move { publish(&updated).await; });
+                };
+                view! {
+                    <div class="card" style="margin:12px">
+                        <h3 style="margin:4px 0">"👤 Profile"</h3>
+                        <label class="sub">"Display name"</label>
+                        <div style="display:flex;gap:8px">
+                            <input prop:value=name_in on:input=move |ev| set_name_in.set(event_target_value(&ev)) />
+                            <button on:click=save_name>"Save"</button>
+                        </div>
+                        <p class="mono">"Fingerprint: " {my_id.clone()}</p>
+                        <label class="sub">"Your PQE invite code"</label>
+                        <textarea rows="3" readonly prop:value=invite.clone() />
+                        <h3 style="margin:14px 0 4px">"⚙️ Settings"</h3>
+                        <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
+                        <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts, no phone/email."</p>
+                        <p class="sub">"Storage: identity, contacts and chats live only on this device."</p>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap">
+                            <button class="ghost" on:click=move |_| {
+                                set_contacts.set(vec![]); save_contacts(&[]);
+                                set_notice.set("All chats cleared on this device.".into());
+                            }>"Clear all chats"</button>
+                            <button class="ghost" on:click=move |_| {
+                                if let Some(s) = storage() {
+                                    let _ = s.remove_item("nocturne.rust.identity");
+                                    let _ = s.remove_item("nocturne.rust.prekeys");
+                                    let _ = s.remove_item("nocturne.rust.contacts");
+                                }
+                                if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                            }>"Reset identity"</button>
+                        </div>
+                        <p class="sub">"Reset creates a brand-new fingerprint — friends will need your new invite."</p>
+                    </div>
+                }
+            })}
             <div class="layout">
                 <aside>
                     <div class="card">
-                        <b>"Popeye"</b>
+                        <b>{move || my_name.get()}</b>
                         <div class="mono">"Fingerprint: " {my_id.clone()}</div>
                         <p class="sub">"Pure Rust · PQE (X25519 + ML-KEM-768). No phone, no email."</p>
                         <label class="sub">"Your invite code"</label>

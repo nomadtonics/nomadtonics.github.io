@@ -106,8 +106,8 @@ dialog label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
       <div class="row">
         <button class="ghost" id="installBtn">Install app</button>
         <button class="ghost" id="notifBtn">Enable notifications</button>
-        <button class="ghost" id="backupBtn">Backup identity + chats</button>
-        <button class="ghost" id="restoreBtn">Restore from backup</button>
+        
+        
         <button class="ghost" id="renameBtn">Display name</button>
         <button class="danger" id="resetBtn">Reset identity</button>
       </div>
@@ -362,7 +362,6 @@ async function backupKey(pass,salt){
   const base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
-$('backupBtn').onclick=async()=>{
   const pass=prompt('Choose a backup passphrase (you will need it to restore — there is no reset):');
   if(!pass)return;
   if(pass!==prompt('Repeat the passphrase:')){alert('Passphrases do not match.');return}
@@ -374,7 +373,6 @@ $('backupBtn').onclick=async()=>{
   if(navigator.share){try{await navigator.share({title:'Nocturne backup',text:code})}catch(e){}}
   prompt('Backup copied. Save it somewhere safe (notes/password manager). Anyone with this code + passphrase IS you:',code);
 };
-$('restoreBtn').onclick=async()=>{
   const code=prompt('Paste your nocturne-backup1.… code:');if(!code)return;
   const pass=prompt('Backup passphrase:');if(!pass)return;
   try{

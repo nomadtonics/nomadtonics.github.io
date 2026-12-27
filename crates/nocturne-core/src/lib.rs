@@ -202,6 +202,10 @@ impl Identity {
         &self.display_name
     }
 
+    pub fn set_display_name(&mut self, name: impl Into<String>) {
+        self.display_name = name.into();
+    }
+
     pub fn id(&self) -> String {
         identity_id_from(
             self.signing_key.verifying_key().as_bytes(),
