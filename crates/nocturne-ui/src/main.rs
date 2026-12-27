@@ -1074,7 +1074,7 @@ fn App() -> impl IntoView {
                             else { format!("left:{left}px;top:{}px", y + 8) }
                         } on:click=move |ev| ev.stop_propagation()>
                             <div style="display:flex;align-items:center"><h3>"Message"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_selected_msg.set(None)>"✕"</button></div>
-                            <div style="display:flex;gap:8px;justify-content:center;font-size:26px;margin:8px 0">
+                            <div style="display:flex;gap:2px;justify-content:space-between;font-size:22px;margin:6px 0;width:100%">
                                 {["❤️","😂","😮","😢","🙏","🔥"].iter().map(|e| {
                                     let e = e.to_string();
                                     let msg_id = msg.id.clone();
@@ -1082,7 +1082,7 @@ fn App() -> impl IntoView {
                                     let can_send_note_to_self = contact.note_to_self;
                                     let can_send_group_name = contact.group_name.clone();
                                     let secret_json = secret_json.clone();
-                                    view! { <button class="ghost" style="border:0;font-size:26px;padding:4px" on:click=move |_| {
+                                    view! { <button class="ghost" style="border:0;font-size:22px;padding:2px;min-width:0" on:click=move |_| {
                                         let emoji = e.clone();
                                         set_contacts.update(|list| {
                                             if let Some(c) = list.get_mut(active.get_untracked()) {
