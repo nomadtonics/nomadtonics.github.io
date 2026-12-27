@@ -11,7 +11,7 @@ nocturne-core = { path = "../nocturne-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["Window", "Storage", "console", "Location", "Document", "Element", "DomTokenList", "HtmlElement"] }
+web-sys = { version = "0.3", features = ["Window", "Storage", "console", "Location", "Document", "Element", "DomTokenList", "HtmlElement", "Navigator"] }
 console_error_panic_hook = "0.1"
 # Browser entropy for rand/OsRng inside nocturne-core (ML-KEM keygen).
 getrandom = { version = "0.2", features = ["js"] }

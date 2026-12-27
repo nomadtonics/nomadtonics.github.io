@@ -139,6 +139,14 @@ fn App() -> impl IntoView {
     let (show_recovery, set_show_recovery) = signal(false);
     let (recovery_in, set_recovery_in) = signal(String::new());
     let (group_name_in, set_group_name_in) = signal(String::new());
+    let (tab, set_tab) = signal("chats".to_string());
+    let (show_new, set_show_new) = signal(false);
+    let (in_chat, set_in_chat) = signal(false);
+    let os_class = {
+        let ua = web_sys::window().map(|w| w.navigator().user_agent().unwrap_or_default()).unwrap_or_default();
+        if ua.contains("iPhone") || ua.contains("iPad") || ua.contains("Macintosh") { "ios" }
+        else if ua.contains("Android") { "android" } else { "desktop" }
+    };
 
     // Publish bundle + prekeys, then listen live over WebSocket.
     {
@@ -319,214 +327,241 @@ fn App() -> impl IntoView {
         }
     };
 
+    let secret = identity.export_secret();
+    let recovery_secret = secret.clone();
+    let save_name = move |_| {
+        let name = name_in.get_untracked().trim().to_string();
+        if name.is_empty() { return; }
+        let mut updated = Identity::import_secret(&secret).unwrap();
+        updated.set_display_name(name.clone());
+        set("nocturne.rust.identity", &updated.export_secret());
+        set_my_name.set(name);
+        set_notice.set("Name saved ✓".into());
+        spawn_local(async move { publish(&updated).await; });
+    };
+    let note_bundle = invite.clone();
+
     view! {
-        <div class="app">
-            <header>
-                <span>"🌙"</span><h1>"Nocturne"</h1>
-                <span class="status">{move || status.get()}</span>
-                <button class="ghost" on:click=move |_| set_show_settings.update(|v| *v = !*v)>"⚙️ Profile & settings"</button>
-            </header>
-            
-            {let secret = identity.export_secret(); let my_id = my_id.clone(); let invite = invite.clone(); move || show_settings.get().then(|| {
-                let secret = secret.clone(); let recovery_secret = secret.clone();
-                let save_name = move |_| {
-                    let name = name_in.get_untracked().trim().to_string();
-                    if name.is_empty() { return; }
-                    // Re-sign bundle under the new name, same keys/fingerprint.
-                    let mut updated = Identity::import_secret(&secret).unwrap();
-                    updated.set_display_name(name.clone());
-                    set("nocturne.rust.identity", &updated.export_secret());
-                    set_my_name.set(name);
-                    set_notice.set("Name saved. Reload to republish your bundle.".into());
-                    spawn_local(async move { publish(&updated).await; });
-                };
-                view! {
-                    <div class="card" style="margin:12px">
-                        <h3 style="margin:4px 0">"👤 Profile"</h3>
-                        <label class="sub">"Display name"</label>
-                        <div style="display:flex;gap:8px">
-                            <input prop:value=name_in on:input=move |ev| set_name_in.set(event_target_value(&ev)) />
-                            <button on:click=save_name>"Save"</button>
-                        </div>
-                        <p class="mono">"Fingerprint: " {my_id.clone()}</p>
-                        <label class="sub">"Avatar"</label>
-                        <div style="display:flex;gap:6px;flex-wrap:wrap">
-                            {["🌙","🦉","🐺","🦊","🐯","🚀","🎧","⚡","🌊","🔥"].iter().map(|e| {
-                                let e = e.to_string();
-                                view! { <button class="ghost" style="font-size:20px" on:click=move |_| {
-                                    set("nocturne.rust.avatar", &e);
-                                    set_avatar.set(e.clone());
-                                }>{e.clone()}</button> }
-                            }).collect_view()}
-                        </div>
-                        <label class="sub">"Your invite code"</label>
-                        <div class="mono" style="font-size:20px">{move || short_invite.get()}</div>
-                        <h3 style="margin:14px 0 4px">"🔑 Recovery key"</h3>
-                        <p class="sub">"This key logs you back into this exact account on any device. Anyone with it IS you — keep it offline and secret."</p>
-                        <button class="ghost" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
-                            {move || if show_recovery.get() { "Hide recovery key" } else { "Show recovery key" }}
-                        </button>
-                        {move || show_recovery.get().then(|| view! {
-                            <textarea rows="4" readonly prop:value=format!("nocturne-recovery1.{}", URL_SAFE_NO_PAD.encode(recovery_secret.as_bytes())) />
-                        })}
-                        <label class="sub">"Log in with a recovery key (replaces this device's identity)"</label>
-                        <textarea rows="3" placeholder="nocturne-recovery1.…"
-                            prop:value=recovery_in
-                            on:input=move |ev| set_recovery_in.set(event_target_value(&ev)) />
-                        <button on:click=move |_| {
-                            let raw = recovery_in.get_untracked();
-                            let Some(encoded) = raw.trim().strip_prefix("nocturne-recovery1.") else {
-                                set_notice.set("That recovery key does not look valid.".into()); return;
-                            };
-                            let Ok(bytes) = URL_SAFE_NO_PAD.decode(encoded) else {
-                                set_notice.set("That recovery key does not look valid.".into()); return;
-                            };
-                            let Ok(json) = String::from_utf8(bytes) else {
-                                set_notice.set("That recovery key does not look valid.".into()); return;
-                            };
-                            match Identity::import_secret(&json) {
-                                Ok(restored) => {
-                                    set("nocturne.rust.identity", &restored.export_secret());
-                                    if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+        <div class=format!("app {os_class}")>
+            // ---------- Chats home: list only ----------
+            <section class="screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
+                <div class="topbar">
+                    <span class="conn">{move || status.get()}</span>
+                    <button class="newchat" aria-label="New chat" on:click=move |_| set_show_new.set(true)>"✎"</button>
+                </div>
+                <div class="chatlist">
+                    {move || {
+                        let list = contacts.get();
+                        if list.is_empty() {
+                            view! { <div class="empty">"No chats yet. Tap ✎ to start one."</div> }.into_any()
+                        } else {
+                            list.iter().enumerate().map(|(i, contact)| {
+                                let name = if contact.note_to_self { "📝 Note to self".to_string() }
+                                    else if let Some(g) = &contact.group_name { format!("👥 {g}") }
+                                    else { contact.bundle.display_name.clone() };
+                                let last = contact.messages.last().map(|m| m.text.clone()).unwrap_or_else(|| "No messages yet".into());
+                                let icon = if contact.note_to_self { "📝".to_string() }
+                                    else if contact.group_name.is_some() { "👥".to_string() }
+                                    else { name.chars().next().unwrap_or('?').to_string() };
+                                let unread = contact.unread;
+                                view! {
+                                    <div class="contact" on:click=move |_| {
+                                        set_active.set(i);
+                                        set_in_chat.set(true);
+                                        set_contacts.update(|list| {
+                                            if let Some(c) = list.get_mut(i) { c.unread = 0; }
+                                            save_contacts(list);
+                                        });
+                                    }>
+                                        <div class="avatar">{icon}</div>
+                                        <div style="min-width:0;flex:1"><b>{name}</b><div class="sub">{last}</div></div>
+                                        {(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
+                                    </div>
                                 }
-                                Err(_) => set_notice.set("Recovery key check failed.".into()),
-                            }
-                        }>"Log in with recovery key"</button>
-                        <h3 style="margin:14px 0 4px">"⚙️ Settings"</h3>
-                        <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
-                        <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts, no phone/email."</p>
-                        <p class="sub">"Storage: identity, contacts and chats live only on this device."</p>
-                        <div style="display:flex;gap:8px;flex-wrap:wrap">
-                            <button class="ghost" on:click=move |_| {
-                                set_contacts.set(vec![]); save_contacts(&[]);
-                                set_notice.set("All chats cleared on this device.".into());
-                            }>"Clear all chats"</button>
-                            <button class="ghost" on:click=move |_| {
-                                if let Some(s) = storage() {
-                                    let _ = s.remove_item("nocturne.rust.identity");
-                                    let _ = s.remove_item("nocturne.rust.prekeys");
-                                    let _ = s.remove_item("nocturne.rust.contacts");
-                                }
+                            }).collect_view().into_any()
+                        }
+                    }}
+                </div>
+            </section>
+
+            // ---------- Chat ----------
+            <section class="screen" class:hidden=move || !in_chat.get()>
+                <div class="topbar">
+                    <button class="ghost back" on:click=move |_| set_in_chat.set(false)>"‹"</button>
+                    <b>{move || contacts.get().get(active.get()).map(|c| {
+                        if c.note_to_self { "📝 Note to self".to_string() }
+                        else if let Some(g) = &c.group_name { format!("👥 {g}") }
+                        else { c.bundle.display_name.clone() }
+                    }).unwrap_or_default()}</b>
+                    <span class="conn">"🔒 PQE"</span>
+                </div>
+                <div id="msgs">
+                    {move || contacts.get().get(active.get()).map(|contact| {
+                        contact.messages.iter().map(|m| view! {
+                            <div class=if m.mine { "msg me" } else { "msg them" }>
+                                {m.text.clone()}
+                                <span class="t">"🔒 PQE"</span>
+                            </div>
+                        }).collect_view()
+                    })}
+                </div>
+                <div id="composer">
+                    <input placeholder="Message…"
+                        prop:value=draft
+                        on:input=move |ev| set_draft.set(event_target_value(&ev))
+                        on:keydown={
+                            let send = send.clone();
+                            move |ev| if ev.key() == "Enter" { send() }
+                        } />
+                    <button on:click=move |_| send()>"Send"</button>
+                </div>
+            </section>
+
+            // ---------- Profile & settings ----------
+            <section class="screen scroll" class:hidden=move || tab.get() != "profile" || in_chat.get()>
+                <div class="card" style="text-align:center">
+                    <div class="avatar big">{move || avatar.get()}</div>
+                    <h2 style="margin:8px 0 2px">{move || my_name.get()}</h2>
+                    <div class="mono">{my_id.clone()}</div>
+                    <div class="mono" style="font-size:20px;margin-top:8px">{move || short_invite.get()}</div>
+                    <p class="sub">"Your invite code — share it to start a chat"</p>
+                </div>
+                <div class="card">
+                    <h3>"👤 Profile"</h3>
+                    <label class="sub">"Display name"</label>
+                    <div style="display:flex;gap:8px">
+                        <input prop:value=name_in on:input=move |ev| set_name_in.set(event_target_value(&ev)) />
+                        <button on:click=save_name>"Save"</button>
+                    </div>
+                    <label class="sub">"Avatar"</label>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap">
+                        {["🌙","🦉","🐺","🦊","🐯","🚀","🎧","⚡","🌊","🔥"].iter().map(|e| {
+                            let e = e.to_string();
+                            view! { <button class="ghost" style="font-size:20px" on:click=move |_| {
+                                set("nocturne.rust.avatar", &e);
+                                set_avatar.set(e.clone());
+                            }>{e.clone()}</button> }
+                        }).collect_view()}
+                    </div>
+                    <h3>"🔑 Recovery key"</h3>
+                    <p class="sub">"Logs you back into this exact account on any device. Anyone with it IS you — keep it offline and secret."</p>
+                    <button class="ghost" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
+                        {move || if show_recovery.get() { "Hide recovery key" } else { "Show recovery key" }}
+                    </button>
+                    {move || show_recovery.get().then(|| view! {
+                        <textarea rows="4" readonly prop:value=format!("nocturne-recovery1.{}", URL_SAFE_NO_PAD.encode(recovery_secret.as_bytes())) />
+                    })}
+                    <label class="sub">"Log in with a recovery key"</label>
+                    <textarea rows="3" placeholder="nocturne-recovery1.…"
+                        prop:value=recovery_in
+                        on:input=move |ev| set_recovery_in.set(event_target_value(&ev)) />
+                    <button on:click=move |_| {
+                        let raw = recovery_in.get_untracked();
+                        let Some(encoded) = raw.trim().strip_prefix("nocturne-recovery1.") else {
+                            set_notice.set("That recovery key does not look valid.".into()); return;
+                        };
+                        let Ok(bytes) = URL_SAFE_NO_PAD.decode(encoded) else {
+                            set_notice.set("That recovery key does not look valid.".into()); return;
+                        };
+                        let Ok(json) = String::from_utf8(bytes) else {
+                            set_notice.set("That recovery key does not look valid.".into()); return;
+                        };
+                        match Identity::import_secret(&json) {
+                            Ok(restored) => {
+                                set("nocturne.rust.identity", &restored.export_secret());
                                 if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
-                            }>"Reset identity"</button>
+                            }
+                            Err(_) => set_notice.set("Recovery key check failed.".into()),
+                        }
+                    }>"Log in"</button>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="card">
+                    <h3>"⚙️ Settings"</h3>
+                    <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
+                    <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts."</p>
+                    <p class="sub">"Storage: identity, contacts and chats live only on this device."</p>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                        <button class="ghost" on:click=move |_| {
+                            set_contacts.set(vec![]); save_contacts(&[]);
+                            set_notice.set("All chats cleared.".into());
+                        }>"Clear all chats"</button>
+                        <button class="ghost" on:click=move |_| {
+                            if let Some(s) = storage() {
+                                let _ = s.remove_item("nocturne.rust.identity");
+                                let _ = s.remove_item("nocturne.rust.prekeys");
+                                let _ = s.remove_item("nocturne.rust.contacts");
+                            }
+                            if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                        }>"Reset identity"</button>
+                    </div>
+                    <h3>"ℹ️ About"</h3>
+                    <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
+                    <p class="sub">"Version 0.3.0 · prototype, unaudited."</p>
+                    <h3>"❓ Help"</h3>
+                    <p class="sub">"Share your invite code, paste theirs via ✎. 👥 groups include all contacts. 📝 Note to self never leaves this device. Save your recovery key — it is the only way back in."</p>
+                </div>
+            </section>
+
+            // ---------- New chat sheet ----------
+            {move || show_new.get().then(|| {
+                let note_bundle = note_bundle.clone();
+                view! {
+                    <div class="sheet-backdrop" on:click=move |_| set_show_new.set(false)>
+                        <div class="sheet" on:click=move |ev| ev.stop_propagation()>
+                            <h3>"New chat"</h3>
+                            <label class="sub">"Paste their invite code"</label>
+                            <input placeholder="nocturne-XXXX-XXXX"
+                                prop:value=invite_in
+                                on:input=move |ev| set_invite_in.set(event_target_value(&ev)) />
+                            <button style="width:100%" on:click=move |ev| { add_contact(ev); set_show_new.set(false); }>"Start encrypted chat"</button>
+                            <button class="ghost" style="width:100%" on:click=move |_| {
+                                set_contacts.update(|list| {
+                                    if !list.iter().any(|c| c.note_to_self) {
+                                        let bundle = serde_json::from_str::<PublicBundle>(
+                                            &String::from_utf8(URL_SAFE_NO_PAD.decode(note_bundle.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
+                                        ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true });
+                                        save_contacts(list);
+                                    }
+                                });
+                                set_active.set(0); set_show_new.set(false); set_in_chat.set(true);
+                            }>"📝 Note to self"</button>
+                            <label class="sub">"New group (all your contacts)"</label>
+                            <div style="display:flex;gap:8px">
+                                <input placeholder="Group name" prop:value=group_name_in
+                                    on:input=move |ev| set_group_name_in.set(event_target_value(&ev)) />
+                                <button on:click=move |_| {
+                                    let name = group_name_in.get_untracked().trim().to_string();
+                                    if name.is_empty() { set_notice.set("Give the group a name.".into()); return; }
+                                    set_contacts.update(|list| {
+                                        let members: Vec<PublicBundle> = list.iter()
+                                            .filter(|c| !c.note_to_self && c.group_name.is_none())
+                                            .map(|c| c.bundle.clone()).collect();
+                                        if members.len() < 2 { set_notice.set("Add at least 2 contacts first.".into()); return; }
+                                        let anchor = members[0].clone();
+                                        list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
+                                            group_name: Some(name), members, note_to_self: false });
+                                        save_contacts(list);
+                                    });
+                                    set_group_name_in.set(String::new()); set_show_new.set(false);
+                                }>"👥 Create"</button>
+                            </div>
+                            <p class="sub">{move || notice.get()}</p>
                         </div>
-                        <p class="sub">"Reset creates a brand-new fingerprint — friends will need your new invite."</p>
-                        <h3 style="margin:14px 0 4px">"ℹ️ About"</h3>
-                        <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519 hybrid encryption, sealed sender, one-time prekeys. No phone, no email, no accounts."</p>
-                        <p class="sub">"Version 0.2.0 · prototype, unaudited — not for real secrets yet."</p>
-                        <h3 style="margin:14px 0 4px">"❓ Help"</h3>
-                        <p class="sub">"1. Share your short invite code (nocturne-XXXX-XXXX). 2. Paste theirs to start a chat. 3. 👥 New group includes all your contacts. 4. 📝 Note to self never leaves this device. 5. Save your recovery key somewhere safe — it is the only way back into this account."</p>
                     </div>
                 }
             })}
-            <div class="layout">
-                <aside>
-                    <div class="card">
-                        <div style="display:flex;gap:10px;align-items:center">
-                            <div class="avatar" style="font-size:22px">{move || avatar.get()}</div>
-                            <b>{move || my_name.get()}</b>
-                        </div>
-                        <div class="mono">"Fingerprint: " {my_id.clone()}</div>
-                        <p class="sub">"Pure Rust · PQE (X25519 + ML-KEM-768). No phone, no email."</p>
-                        <label class="sub">"Your invite code (share this)"</label>
-                        <div class="mono" style="font-size:20px;letter-spacing:1px">{move || short_invite.get()}</div>
-                    </div>
-                    <div class="card">
-                        <button style="width:100%" on:click=move |_| {
-                            set_contacts.update(|list| {
-                                if !list.iter().any(|c| c.note_to_self) {
-                                    let bundle = serde_json::from_str::<PublicBundle>(
-                                        &String::from_utf8(URL_SAFE_NO_PAD.decode(invite.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
-                                    ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
-                                    list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true });
-                                    save_contacts(list);
-                                }
-                            });
-                            set_active.set(0);
-                        }>"📝 Note to self"</button>
-                        <div style="display:flex;gap:8px;margin-top:8px">
-                            <input placeholder="Group name" prop:value=group_name_in
-                                on:input=move |ev| set_group_name_in.set(event_target_value(&ev)) />
-                            <button on:click=move |_| {
-                                let name = group_name_in.get_untracked().trim().to_string();
-                                if name.is_empty() { set_notice.set("Give the group a name.".into()); return; }
-                                set_contacts.update(|list| {
-                                    let members: Vec<PublicBundle> = list.iter()
-                                        .filter(|c| !c.note_to_self && c.group_name.is_none())
-                                        .map(|c| c.bundle.clone()).collect();
-                                    if members.len() < 2 {
-                                        set_notice.set("Add at least 2 contacts first.".into());
-                                        return;
-                                    }
-                                    let anchor = members[0].clone();
-                                    list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
-                                        group_name: Some(name), members, note_to_self: false });
-                                    save_contacts(list);
-                                    set_notice.set("Group created ✓ (all your contacts)".into());
-                                });
-                                set_group_name_in.set(String::new());
-                            }>"👥 New group"</button>
-                        </div>
-                    </div>
-                    <div class="card">
-                        <textarea rows="3" placeholder="Paste their nocturne-pq1.… invite"
-                            prop:value=invite_in
-                            on:input=move |ev| set_invite_in.set(event_target_value(&ev)) />
-                        <button style="width:100%" on:click=add_contact>"Start encrypted chat"</button>
-                        <p class="sub">{move || notice.get()}</p>
-                    </div>
-                    <div>
-                        {move || {
-                            let list = contacts.get();
-                            if list.is_empty() {
-                                view! { <div class="card"><p class="sub">"No chats yet. Share your invite, paste theirs."</p></div> }.into_any()
-                            } else {
-                                list.iter().enumerate().map(|(i, contact)| {
-                                    let name = if contact.note_to_self { "📝 Note to self".to_string() }
-                                        else if let Some(g) = &contact.group_name { format!("👥 {g}") }
-                                        else { contact.bundle.display_name.clone() };
-                                    let last = contact.messages.last().map(|m| m.text.clone()).unwrap_or_else(|| "No messages yet".into());
-                                    let icon = name.chars().next().unwrap_or('?').to_string();
-                                    view! {
-                                        <div class="contact" class:active=move || active.get() == i
-                                            on:click=move |_| {
-                                                set_active.set(i);
-                                                if let Some(body) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.body()) {
-                                                    let _ = body.class_list().add_1("chatting");
-                                                }
-                                            }>
-                                            <div class="avatar">{icon}</div>
-                                            <div style="min-width:0"><b>{name}</b><div class="sub">{last}</div></div>
-                                        </div>
-                                    }
-                                }).collect_view().into_any()
-                            }
-                        }}
-                    </div>
-                </aside>
-                <main>
-                    <div id="msgs">
-                        {move || contacts.get().get(active.get()).map(|contact| {
-                            contact.messages.iter().map(|m| view! {
-                                <div class=if m.mine { "msg me" } else { "msg them" }>
-                                    {m.text.clone()}
-                                    <span class="t">"🔒 PQE"</span>
-                                </div>
-                            }).collect_view()
-                        })}
-                    </div>
-                    <div id="composer">
-                        <input placeholder="Message… (post-quantum encrypted)"
-                            prop:value=draft
-                            on:input=move |ev| set_draft.set(event_target_value(&ev))
-                            on:keydown={
-                                let send = send.clone();
-                                move |ev| if ev.key() == "Enter" { send() }
-                            } />
-                        <button on:click=move |_| send()>"Send"</button>
-                    </div>
-                </main>
-            </div>
+
+            // ---------- Bottom bar ----------
+            <nav class="tabbar" class:hidden=move || in_chat.get()>
+                <button class="tab" class:on=move || tab.get() == "chats" on:click=move |_| set_tab.set("chats".into())>
+                    <span class="tabicon">"💬"</span><span>"Chats"</span>
+                </button>
+                <button class="tab" class:on=move || tab.get() == "profile" on:click=move |_| set_tab.set("profile".into())>
+                    <span class="tabicon">{move || avatar.get()}</span><span>"Profile"</span>
+                </button>
+            </nav>
         </div>
     }
 }
