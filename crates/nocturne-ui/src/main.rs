@@ -596,8 +596,9 @@ fn App() -> impl IntoView {
                     // locally breaks its signature): refetch the signed one.
                     if let Ok(resp) = Request::get(&format!("{RELAY}/v1/bundles/{}", contact.bundle.identity_id)).send().await {
                         if let Ok(data) = resp.json::<serde_json::Value>().await {
-                            if let Some(b) = data.get("bundle").cloned()
-                                .and_then(|b| serde_json::from_value::<PublicBundle>(b).ok()) {
+                            if let Some(b) = serde_json::from_value::<PublicBundle>(data.clone()).ok()
+                                .or_else(|| data.get("bundle").cloned()
+                                    .and_then(|b| serde_json::from_value::<PublicBundle>(b).ok())) {
                                 bundle = b.clone();
                                 set_contacts.update(|list| {
                                     for c in list.iter_mut() {
