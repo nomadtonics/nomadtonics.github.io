@@ -74,6 +74,10 @@ struct Contact {
     disappear_secs: u64,
     #[serde(default)]
     avatar: String,
+    #[serde(default)]
+    name_override: String,
+    #[serde(default)]
+    disappear_from: f64,
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -189,7 +193,7 @@ async fn restore_history(identity: &Identity, set_contacts: WriteSignal<Vec<Cont
                         for c in list.iter_mut() {
                             if c.disappear_secs > 0 {
                                 let cutoff = now - (c.disappear_secs as f64) * 1000.0;
-                                c.messages.retain(|m| m.ts >= cutoff);
+                                let from = c.disappear_from; c.messages.retain(|m| m.ts < from || m.ts >= cutoff);
                             }
                             c.unread = 0;
                         }
@@ -325,7 +329,7 @@ fn App() -> impl IntoView {
         for c in list.iter_mut() {
             if c.disappear_secs > 0 {
                 let cutoff = now - (c.disappear_secs as f64) * 1000.0;
-                c.messages.retain(|m| m.ts >= cutoff);
+                let from = c.disappear_from; c.messages.retain(|m| m.ts < from || m.ts >= cutoff);
             }
         }
         save_contacts(&list);
@@ -440,7 +444,7 @@ fn App() -> impl IntoView {
                         if c.disappear_secs > 0 {
                             let cutoff = now - (c.disappear_secs as f64) * 1000.0;
                             let before = c.messages.len();
-                            c.messages.retain(|m| m.ts >= cutoff);
+                            let from = c.disappear_from; c.messages.retain(|m| m.ts < from || m.ts >= cutoff);
                             changed |= c.messages.len() != before;
                         }
                     }
@@ -470,7 +474,7 @@ fn App() -> impl IntoView {
                                         let existing = list.remove(pos);
                                         list.insert(0, existing);
                                     } else {
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new() });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0 });
                                     }
                                     save_contacts(list);
                                 });
@@ -511,7 +515,7 @@ fn App() -> impl IntoView {
                 let existing = list.remove(pos);
                 list.insert(0, existing);
             } else {
-                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new() });
+                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0 });
             }
             save_contacts(list);
         });
@@ -582,7 +586,26 @@ fn App() -> impl IntoView {
                     return;
                 };
                 let payload = serde_json::json!({"mid": mid, "text": text, "reply_to": reply_to}).to_string();
-                match encrypt_to_prekey(&identity, &contact.bundle, &prekey, &payload) {
+                let mut bundle = contact.bundle.clone();
+                if encrypt_to_prekey(&identity, &bundle, &prekey, &payload).is_err() {
+                    // Stored bundle may be stale/corrupted (e.g. name edited
+                    // locally breaks its signature): refetch the signed one.
+                    if let Ok(resp) = Request::get(&format!("{RELAY}/v1/bundles/{}", contact.bundle.identity_id)).send().await {
+                        if let Ok(data) = resp.json::<serde_json::Value>().await {
+                            if let Some(b) = data.get("bundle").cloned()
+                                .and_then(|b| serde_json::from_value::<PublicBundle>(b).ok()) {
+                                bundle = b.clone();
+                                set_contacts.update(|list| {
+                                    for c in list.iter_mut() {
+                                        if c.bundle.identity_id == b.identity_id { c.bundle = b.clone(); }
+                                    }
+                                    save_contacts(list);
+                                });
+                            }
+                        }
+                    }
+                }
+                match encrypt_to_prekey(&identity, &bundle, &prekey, &payload) {
                     Ok(envelope) => {
                         let body = serde_json::json!({
                             "recipient_id": contact.bundle.identity_id,
@@ -662,7 +685,7 @@ fn App() -> impl IntoView {
                             list.iter().map(|(i, contact)| { let i = *i;
                                 let name = if contact.note_to_self { "Note to self".to_string() }
                                     else if let Some(g) = &contact.group_name { format!("👥 {g}") }
-                                    else { contact.bundle.display_name.clone() };
+                                    else if !contact.name_override.is_empty() { contact.name_override.clone() } else { contact.bundle.display_name.clone() };
                                 let last = contact.messages.last().map(|m| m.text.clone()).unwrap_or_else(|| "No messages yet".into());
                                 let icon = if contact.note_to_self { "📝".to_string() }
                                     else if contact.group_name.is_some() { "👥".to_string() }
@@ -731,7 +754,7 @@ fn App() -> impl IntoView {
                     <b>{move || contacts.get().get(active.get()).map(|c| {
                         if c.note_to_self { "📝 Note to self".to_string() }
                         else if let Some(g) = &c.group_name { format!("👥 {g}") }
-                        else { c.bundle.display_name.clone() }
+                        else if !c.name_override.is_empty() { c.name_override.clone() } else { c.bundle.display_name.clone() }
                     }).unwrap_or_default()}</b>
                     <span class="conn">{move || {
                         let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
@@ -968,10 +991,7 @@ fn App() -> impl IntoView {
                                     set_contacts.update(|list| {
                                         for c in list.iter_mut() {
                                             c.disappear_secs = secs;
-                                            if secs > 0 {
-                                                let cutoff = now_ms() - (secs as f64) * 1000.0;
-                                                c.messages.retain(|m| m.ts >= cutoff);
-                                            }
+                                            c.disappear_from = now_ms();
                                         }
                                         save_contacts(list);
                                     });
@@ -1060,7 +1080,7 @@ fn App() -> impl IntoView {
                                         let bundle = serde_json::from_str::<PublicBundle>(
                                             &String::from_utf8(URL_SAFE_NO_PAD.decode(note_bundle.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
                                         ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear(), avatar: String::new() });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0 });
                                         save_contacts(list);
                                     }
                                 });
@@ -1080,7 +1100,7 @@ fn App() -> impl IntoView {
                                         if members.len() < 2 { set_notice.set("Add at least 2 contacts first.".into()); return; }
                                         let anchor = members[0].clone();
                                         list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
-                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new() });
+                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0 });
                                         save_contacts(list);
                                     });
                                     set_group_name_in.set(String::new()); set_show_new.set(false);
@@ -1213,10 +1233,7 @@ fn App() -> impl IntoView {
                                             set_contacts.update(|list| {
                                                 if let Some(c) = list.get_mut(active.get_untracked()) {
                                                     c.disappear_secs = secs;
-                                                    if secs > 0 {
-                                                        let cutoff = now_ms() - (secs as f64) * 1000.0;
-                                                        c.messages.retain(|m| m.ts >= cutoff);
-                                                    }
+                                                    c.disappear_from = now_ms();
                                                 }
                                                 save_contacts(list);
                                             });
@@ -1332,7 +1349,7 @@ fn handle_incoming(
                     for c in list.iter_mut() {
                         if c.bundle.identity_id == sid && c.group_name.is_none() {
                             if !av.is_empty() { c.avatar = av.clone(); }
-                            if !new_name.is_empty() { c.bundle.display_name = new_name.clone(); }
+                            if !new_name.is_empty() { c.name_override = new_name.clone(); }
                         }
                     }
                     save_contacts(list);
@@ -1379,7 +1396,7 @@ fn handle_incoming(
                 } else {
                     list.push(Contact {
                         bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms(), id: String::new(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() }],
-                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(),
+                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0,
                     });
                 }
                 save_contacts(list);
@@ -1412,7 +1429,7 @@ fn handle_incoming(
                     members: vec![],
                     note_to_self: false,
                     blocked: false,
-                    disappear_secs: default_disappear(), avatar: String::new(),
+                    disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0,
                 });
             }
             save_contacts(list);
