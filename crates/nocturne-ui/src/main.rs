@@ -32,6 +32,12 @@ struct Contact {
     bundle: PublicBundle,
     messages: Vec<ChatMsg>,
     unread: usize,
+    #[serde(default)]
+    group_name: Option<String>,
+    #[serde(default)]
+    members: Vec<PublicBundle>,
+    #[serde(default)]
+    note_to_self: bool,
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -79,7 +85,7 @@ fn save_contacts(list: &[Contact]) {
     }
 }
 
-async fn publish(identity: &Identity) {
+async fn publish(identity: &Identity) -> Option<String> {
     let bundle = identity.public_bundle();
     let _ = Request::post(&format!("{RELAY}/v1/bundles"))
         .json(&bundle)
@@ -101,8 +107,13 @@ async fn publish(identity: &Identity) {
         }
     }
     if let Ok(req) = Request::post(&format!("{RELAY}/v1/bundles")).json(&bundle) {
-        let _ = req.send().await;
+        if let Ok(resp) = req.send().await {
+            if let Ok(data) = resp.json::<serde_json::Value>().await {
+                return data.get("invite_code").and_then(|v| v.as_str()).map(|c| format!("nocturne-{c}"));
+            }
+        }
     }
+    None
 }
 
 #[component]
@@ -123,13 +134,20 @@ fn App() -> impl IntoView {
     let (invite_in, set_invite_in) = signal(String::new());
     let (status, set_status) = signal("connecting…".to_string());
     let (notice, set_notice) = signal(String::new());
+    let (avatar, set_avatar) = signal(get("nocturne.rust.avatar").unwrap_or_else(|| "🌙".into()));
+    let (short_invite, set_short_invite) = signal("…".to_string());
+    let (show_recovery, set_show_recovery) = signal(false);
+    let (recovery_in, set_recovery_in) = signal(String::new());
+    let (group_name_in, set_group_name_in) = signal(String::new());
 
     // Publish bundle + prekeys, then listen live over WebSocket.
     {
         let identity = identity.clone();
         let my_id = my_id.clone();
         spawn_local(async move {
-            publish(&identity).await;
+            if let Some(code) = publish(&identity).await {
+                set_short_invite.set(code);
+            }
             set_status.set("● PQE ready · relay connected".into());
             let ws_url = format!(
                 "wss://nocturne-hv4p.onrender.com/v1/ws/{}",
@@ -166,6 +184,35 @@ fn App() -> impl IntoView {
 
     let add_contact = move |_| {
         let raw = invite_in.get_untracked();
+        let trimmed = raw.trim().to_string();
+        if !trimmed.starts_with("nocturne-pq1.") {
+            // Short invite: nocturne-XXXX-XXXX resolved via relay.
+            let code = trimmed.trim_start_matches("nocturne-").to_uppercase();
+            spawn_local(async move {
+                let url = format!("{RELAY}/v1/invite/{code}");
+                match Request::get(&url).send().await {
+                    Ok(resp) => {
+                        let bundle = resp.json::<serde_json::Value>().await.ok()
+                            .and_then(|v| serde_json::from_value::<PublicBundle>(v.get("bundle")?.clone()).ok());
+                        match bundle {
+                            Some(bundle) if bundle.verify().is_ok() => {
+                                set_contacts.update(|list| {
+                                    if !list.iter().any(|c| c.bundle.identity_id == bundle.identity_id) {
+                                        list.push(Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false });
+                                    }
+                                    save_contacts(list);
+                                });
+                                set_invite_in.set(String::new());
+                                set_notice.set("Contact added ✓".into());
+                            }
+                            _ => set_notice.set("Invite not found or signature invalid.".into()),
+                        }
+                    }
+                    Err(_) => set_notice.set("Could not reach relay.".into()),
+                }
+            });
+            return;
+        }
         let Some(encoded) = raw.trim().strip_prefix("nocturne-pq1.") else {
             set_notice.set("That invite code does not look valid.".into());
             return;
@@ -184,7 +231,7 @@ fn App() -> impl IntoView {
         }
         set_contacts.update(|list| {
             if !list.iter().any(|c| c.bundle.identity_id == bundle.identity_id) {
-                list.push(Contact { bundle, messages: vec![], unread: 0 });
+                list.push(Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false });
             }
             save_contacts(list);
         });
@@ -205,8 +252,33 @@ fn App() -> impl IntoView {
                 return;
             };
             set_draft.set(String::new());
+            if contact.note_to_self {
+                set_contacts.update(|list| {
+                    if let Some(c) = list.iter_mut().find(|c| c.note_to_self) {
+                        c.messages.push(ChatMsg { text, mine: true });
+                    }
+                    save_contacts(list);
+                });
+                return;
+            }
             let identity = identity.clone();
             spawn_local(async move {
+                if contact.group_name.is_some() {
+                    let payload = serde_json::json!({
+                        "group": {"name": contact.group_name, "members": contact.members},
+                        "text": text,
+                    }).to_string();
+                    for member in &contact.members {
+                        send_one(&identity, member, &payload).await;
+                    }
+                    set_contacts.update(|list| {
+                        if let Some(c) = list.iter_mut().find(|c| c.group_name == contact.group_name && c.bundle.identity_id == contact.bundle.identity_id) {
+                            c.messages.push(ChatMsg { text, mine: true });
+                        }
+                        save_contacts(list);
+                    });
+                    return;
+                }
                 // Fetch one of their one-time prekeys from the relay.
                 let url = format!("{RELAY}/v1/prekeys/{}", contact.bundle.identity_id);
                 let prekey: Option<PrekeyPublic> = match Request::get(&url).send().await {
@@ -256,7 +328,7 @@ fn App() -> impl IntoView {
             </header>
             
             {let secret = identity.export_secret(); let my_id = my_id.clone(); let invite = invite.clone(); move || show_settings.get().then(|| {
-                let secret = secret.clone();
+                let secret = secret.clone(); let recovery_secret = secret.clone();
                 let save_name = move |_| {
                     let name = name_in.get_untracked().trim().to_string();
                     if name.is_empty() { return; }
@@ -277,8 +349,49 @@ fn App() -> impl IntoView {
                             <button on:click=save_name>"Save"</button>
                         </div>
                         <p class="mono">"Fingerprint: " {my_id.clone()}</p>
-                        <label class="sub">"Your PQE invite code"</label>
-                        <textarea rows="3" readonly prop:value=invite.clone() />
+                        <label class="sub">"Avatar"</label>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap">
+                            {["🌙","🦉","🐺","🦊","🐯","🚀","🎧","⚡","🌊","🔥"].iter().map(|e| {
+                                let e = e.to_string();
+                                view! { <button class="ghost" style="font-size:20px" on:click=move |_| {
+                                    set("nocturne.rust.avatar", &e);
+                                    set_avatar.set(e.clone());
+                                }>{e.clone()}</button> }
+                            }).collect_view()}
+                        </div>
+                        <label class="sub">"Your invite code"</label>
+                        <div class="mono" style="font-size:20px">{move || short_invite.get()}</div>
+                        <h3 style="margin:14px 0 4px">"🔑 Recovery key"</h3>
+                        <p class="sub">"This key logs you back into this exact account on any device. Anyone with it IS you — keep it offline and secret."</p>
+                        <button class="ghost" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
+                            {move || if show_recovery.get() { "Hide recovery key" } else { "Show recovery key" }}
+                        </button>
+                        {move || show_recovery.get().then(|| view! {
+                            <textarea rows="4" readonly prop:value=format!("nocturne-recovery1.{}", URL_SAFE_NO_PAD.encode(recovery_secret.as_bytes())) />
+                        })}
+                        <label class="sub">"Log in with a recovery key (replaces this device's identity)"</label>
+                        <textarea rows="3" placeholder="nocturne-recovery1.…"
+                            prop:value=recovery_in
+                            on:input=move |ev| set_recovery_in.set(event_target_value(&ev)) />
+                        <button on:click=move |_| {
+                            let raw = recovery_in.get_untracked();
+                            let Some(encoded) = raw.trim().strip_prefix("nocturne-recovery1.") else {
+                                set_notice.set("That recovery key does not look valid.".into()); return;
+                            };
+                            let Ok(bytes) = URL_SAFE_NO_PAD.decode(encoded) else {
+                                set_notice.set("That recovery key does not look valid.".into()); return;
+                            };
+                            let Ok(json) = String::from_utf8(bytes) else {
+                                set_notice.set("That recovery key does not look valid.".into()); return;
+                            };
+                            match Identity::import_secret(&json) {
+                                Ok(restored) => {
+                                    set("nocturne.rust.identity", &restored.export_secret());
+                                    if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                                }
+                                Err(_) => set_notice.set("Recovery key check failed.".into()),
+                            }
+                        }>"Log in with recovery key"</button>
                         <h3 style="margin:14px 0 4px">"⚙️ Settings"</h3>
                         <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
                         <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts, no phone/email."</p>
@@ -298,17 +411,62 @@ fn App() -> impl IntoView {
                             }>"Reset identity"</button>
                         </div>
                         <p class="sub">"Reset creates a brand-new fingerprint — friends will need your new invite."</p>
+                        <h3 style="margin:14px 0 4px">"ℹ️ About"</h3>
+                        <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519 hybrid encryption, sealed sender, one-time prekeys. No phone, no email, no accounts."</p>
+                        <p class="sub">"Version 0.2.0 · prototype, unaudited — not for real secrets yet."</p>
+                        <h3 style="margin:14px 0 4px">"❓ Help"</h3>
+                        <p class="sub">"1. Share your short invite code (nocturne-XXXX-XXXX). 2. Paste theirs to start a chat. 3. 👥 New group includes all your contacts. 4. 📝 Note to self never leaves this device. 5. Save your recovery key somewhere safe — it is the only way back into this account."</p>
                     </div>
                 }
             })}
             <div class="layout">
                 <aside>
                     <div class="card">
-                        <b>{move || my_name.get()}</b>
+                        <div style="display:flex;gap:10px;align-items:center">
+                            <div class="avatar" style="font-size:22px">{move || avatar.get()}</div>
+                            <b>{move || my_name.get()}</b>
+                        </div>
                         <div class="mono">"Fingerprint: " {my_id.clone()}</div>
                         <p class="sub">"Pure Rust · PQE (X25519 + ML-KEM-768). No phone, no email."</p>
-                        <label class="sub">"Your invite code"</label>
-                        <textarea rows="3" readonly prop:value=invite />
+                        <label class="sub">"Your invite code (share this)"</label>
+                        <div class="mono" style="font-size:20px;letter-spacing:1px">{move || short_invite.get()}</div>
+                    </div>
+                    <div class="card">
+                        <button style="width:100%" on:click=move |_| {
+                            set_contacts.update(|list| {
+                                if !list.iter().any(|c| c.note_to_self) {
+                                    let bundle = serde_json::from_str::<PublicBundle>(
+                                        &String::from_utf8(URL_SAFE_NO_PAD.decode(invite.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
+                                    ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
+                                    list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true });
+                                    save_contacts(list);
+                                }
+                            });
+                            set_active.set(0);
+                        }>"📝 Note to self"</button>
+                        <div style="display:flex;gap:8px;margin-top:8px">
+                            <input placeholder="Group name" prop:value=group_name_in
+                                on:input=move |ev| set_group_name_in.set(event_target_value(&ev)) />
+                            <button on:click=move |_| {
+                                let name = group_name_in.get_untracked().trim().to_string();
+                                if name.is_empty() { set_notice.set("Give the group a name.".into()); return; }
+                                set_contacts.update(|list| {
+                                    let members: Vec<PublicBundle> = list.iter()
+                                        .filter(|c| !c.note_to_self && c.group_name.is_none())
+                                        .map(|c| c.bundle.clone()).collect();
+                                    if members.len() < 2 {
+                                        set_notice.set("Add at least 2 contacts first.".into());
+                                        return;
+                                    }
+                                    let anchor = members[0].clone();
+                                    list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
+                                        group_name: Some(name), members, note_to_self: false });
+                                    save_contacts(list);
+                                    set_notice.set("Group created ✓ (all your contacts)".into());
+                                });
+                                set_group_name_in.set(String::new());
+                            }>"👥 New group"</button>
+                        </div>
                     </div>
                     <div class="card">
                         <textarea rows="3" placeholder="Paste their nocturne-pq1.… invite"
@@ -324,7 +482,9 @@ fn App() -> impl IntoView {
                                 view! { <div class="card"><p class="sub">"No chats yet. Share your invite, paste theirs."</p></div> }.into_any()
                             } else {
                                 list.iter().enumerate().map(|(i, contact)| {
-                                    let name = contact.bundle.display_name.clone();
+                                    let name = if contact.note_to_self { "📝 Note to self".to_string() }
+                                        else if let Some(g) = &contact.group_name { format!("👥 {g}") }
+                                        else { contact.bundle.display_name.clone() };
                                     let last = contact.messages.last().map(|m| m.text.clone()).unwrap_or_else(|| "No messages yet".into());
                                     let icon = name.chars().next().unwrap_or('?').to_string();
                                     view! {
@@ -371,6 +531,29 @@ fn App() -> impl IntoView {
     }
 }
 
+async fn send_one(identity: &Identity, member: &PublicBundle, payload: &str) -> bool {
+    let url = format!("{RELAY}/v1/prekeys/{}", member.identity_id);
+    let prekey: Option<PrekeyPublic> = match Request::get(&url).send().await {
+        Ok(resp) => resp.json::<serde_json::Value>().await.ok()
+            .and_then(|v| serde_json::from_value(v.get("prekey")?.clone()).ok()),
+        Err(_) => None,
+    };
+    let Some(prekey) = prekey else { return false };
+    match encrypt_to_prekey(identity, member, &prekey, payload) {
+        Ok(envelope) => {
+            let body = serde_json::json!({
+                "recipient_id": member.identity_id,
+                "envelope": serde_json::to_string(&envelope).unwrap_or_default(),
+            });
+            if let Ok(req) = Request::post(&format!("{RELAY}/v1/envelopes")).json(&body) {
+                let _ = req.send().await;
+            }
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 fn handle_incoming(
     raw: &str,
     my_id: &str,
@@ -383,7 +566,33 @@ fn handle_incoming(
     let Some(secret_json) = secrets.remove(&envelope.prekey_id) else { return };
     save_prekeys(&secrets);
     let Ok(secret) = PrekeySecret::import_secret(&secret_json) else { return };
-    if let Ok((sender, text)) = decrypt_with_prekey(my_id, secret, &envelope) {
+    if let Ok((sender, raw_text)) = decrypt_with_prekey(my_id, secret, &envelope) {
+        let (text, group) = match serde_json::from_str::<serde_json::Value>(&raw_text) {
+            Ok(v) if v.get("group").is_some() => (
+                v.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
+                Some(v.get("group").cloned().unwrap_or_default()),
+            ),
+            _ => (raw_text, None),
+        };
+        if let Some(group) = group {
+            let gname = group.get("name").and_then(|n| n.as_str()).unwrap_or("Group").to_string();
+            let members: Vec<PublicBundle> = group.get("members")
+                .and_then(|m| serde_json::from_value(m.clone()).ok()).unwrap_or_default();
+            let display = format!("{}: {}", sender.display_name, text);
+            set_contacts.update(|list| {
+                if let Some(c) = list.iter_mut().find(|c| c.group_name.as_deref() == Some(&gname)) {
+                    c.messages.push(ChatMsg { text: display, mine: false });
+                    c.unread += 1;
+                } else {
+                    list.push(Contact {
+                        bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false }],
+                        unread: 1, group_name: Some(gname), members, note_to_self: false,
+                    });
+                }
+                save_contacts(list);
+            });
+            return;
+        }
         set_contacts.update(|list| {
             if let Some(c) = list
                 .iter_mut()
@@ -396,6 +605,9 @@ fn handle_incoming(
                     bundle: sender,
                     messages: vec![ChatMsg { text, mine: false }],
                     unread: 1,
+                    group_name: None,
+                    members: vec![],
+                    note_to_self: false,
                 });
             }
             save_contacts(list);
