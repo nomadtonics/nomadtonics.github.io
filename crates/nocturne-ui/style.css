@@ -135,3 +135,6 @@ input,button{height:44px}
   .tabbar{display:flex!important;left:0;right:auto;width:360px;margin:0 14px 12px}
   .app.ios .tabbar{margin:0 14px 12px}
 }
+.onboarding{display:grid;place-items:center;padding:20px}
+.onboard-card{width:min(420px,100%);background:rgba(24,28,54,.72);border:1px solid rgba(255,255,255,.1);border-radius:24px;padding:28px 24px;backdrop-filter:blur(18px)}
+.onboard-card input,.onboard-card textarea{width:100%}

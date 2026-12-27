@@ -126,9 +126,95 @@ async fn publish(identity: &Identity) -> Option<String> {
     None
 }
 
+
+#[component]
+fn Onboarding() -> impl IntoView {
+    let (mode, set_mode) = signal("welcome".to_string());
+    let (name, set_name) = signal(String::new());
+    let (recovery, set_recovery) = signal(String::new());
+    let (new_key, set_new_key) = signal(String::new());
+    let (error, set_error) = signal(String::new());
+    view! {
+        <div class="app onboarding">
+            <div class="onboard-card">
+                <div style="font-size:64px;text-align:center">"🌙"</div>
+                <h1 style="text-align:center;margin:6px 0">"Nocturne"</h1>
+                <p class="sub" style="text-align:center;white-space:normal">"Privacy-first, post-quantum messaging. No phone, no email."</p>
+                {move || match mode.get().as_str() {
+                    "signup" => view! { <div>
+                        <label class="sub">"Display name"</label>
+                        <input placeholder="Your name" prop:value=name
+                            on:input=move |ev| set_name.set(event_target_value(&ev)) />
+                        <button style="width:100%;margin-top:12px" on:click=move |_| {
+                            let display = name.get_untracked();
+                            let display = if display.trim().is_empty() { "Nocturne user".to_string() } else { display.trim().to_string() };
+                            let identity = Identity::generate(&display);
+                            set("nocturne.rust.identity", &identity.export_secret());
+                            set_new_key.set(format!("nocturne-recovery1.{}", URL_SAFE_NO_PAD.encode(identity.export_secret().as_bytes())));
+                            set_mode.set("saved".into());
+                        }>"Create my account"</button>
+                        <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| set_mode.set("welcome".into())>"‹ Back"</button>
+                    </div> }.into_any(),
+                    "saved" => view! { <div>
+                        <h3>"🔑 Save your recovery key"</h3>
+                        <p class="sub" style="white-space:normal">"This is the only way to log back in. Anyone with it IS you — keep it offline and secret."</p>
+                        <textarea rows="4" readonly prop:value=new_key />
+                        <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| {
+                            let key = new_key.get_untracked();
+                            let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({key:?})"));
+                        }>"📋 Copy recovery key"</button>
+                        <button style="width:100%;margin-top:8px" on:click=move |_| {
+                            if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                        }>"I've saved it — enter Nocturne"</button>
+                    </div> }.into_any(),
+                    "login" => view! { <div>
+                        <label class="sub">"Recovery key"</label>
+                        <textarea rows="4" placeholder="nocturne-recovery1.…"
+                            prop:value=recovery
+                            on:input=move |ev| set_recovery.set(event_target_value(&ev)) />
+                        <button style="width:100%;margin-top:12px" on:click=move |_| {
+                            let raw = recovery.get_untracked();
+                            let Some(encoded) = raw.trim().strip_prefix("nocturne-recovery1.") else {
+                                set_error.set("That recovery key does not look valid.".into()); return;
+                            };
+                            let Ok(bytes) = URL_SAFE_NO_PAD.decode(encoded) else {
+                                set_error.set("That recovery key does not look valid.".into()); return;
+                            };
+                            let Ok(json) = String::from_utf8(bytes) else {
+                                set_error.set("That recovery key does not look valid.".into()); return;
+                            };
+                            match Identity::import_secret(&json) {
+                                Ok(restored) => {
+                                    set("nocturne.rust.identity", &restored.export_secret());
+                                    if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                                }
+                                Err(_) => set_error.set("Recovery key check failed.".into()),
+                            }
+                        }>"Log in"</button>
+                        <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| set_mode.set("welcome".into())>"‹ Back"</button>
+                        <p class="sub" style="white-space:normal">{move || error.get()}</p>
+                    </div> }.into_any(),
+                    _ => view! { <div>
+                        <button style="width:100%;margin-top:16px" on:click=move |_| set_mode.set("signup".into())>"Sign up"</button>
+                        <button class="ghost" style="width:100%;margin-top:10px" on:click=move |_| set_mode.set("login".into())>"Log in with recovery key"</button>
+                    </div> }.into_any(),
+                }}
+            </div>
+        </div>
+    }
+}
+
 #[component]
 fn App() -> impl IntoView {
+    // First launch: sign up or log in before entering the app.
+    let has_identity = get("nocturne.rust.identity")
+        .map(|saved| Identity::import_secret(&saved).is_ok())
+        .unwrap_or(false);
+    if !has_identity {
+        return view! { <Onboarding/> }.into_any();
+    }
     let identity = load_identity();
+    let _ = &identity;
     let (name_in, set_name_in) = signal(identity.display_name().to_string());
     let (my_name, set_my_name) = signal(identity.display_name().to_string());
     let my_id = identity.id();
@@ -581,29 +667,6 @@ fn App() -> impl IntoView {
                     {move || show_recovery.get().then(|| view! {
                         <textarea rows="4" readonly prop:value=format!("nocturne-recovery1.{}", URL_SAFE_NO_PAD.encode(recovery_secret.as_bytes())) />
                     })}
-                    <label class="sub">"Log in with a recovery key"</label>
-                    <textarea rows="3" placeholder="nocturne-recovery1.…"
-                        prop:value=recovery_in
-                        on:input=move |ev| set_recovery_in.set(event_target_value(&ev)) />
-                    <button on:click=move |_| {
-                        let raw = recovery_in.get_untracked();
-                        let Some(encoded) = raw.trim().strip_prefix("nocturne-recovery1.") else {
-                            set_notice.set("That recovery key does not look valid.".into()); return;
-                        };
-                        let Ok(bytes) = URL_SAFE_NO_PAD.decode(encoded) else {
-                            set_notice.set("That recovery key does not look valid.".into()); return;
-                        };
-                        let Ok(json) = String::from_utf8(bytes) else {
-                            set_notice.set("That recovery key does not look valid.".into()); return;
-                        };
-                        match Identity::import_secret(&json) {
-                            Ok(restored) => {
-                                set("nocturne.rust.identity", &restored.export_secret());
-                                if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
-                            }
-                            Err(_) => set_notice.set("Recovery key check failed.".into()),
-                        }
-                    }>"Log in"</button>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="card" class:hidden=move || profile_page.get() != "privacy" && profile_page.get() != "settings" && profile_page.get() != "about">
@@ -640,6 +703,13 @@ fn App() -> impl IntoView {
                             }
                             if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
                         }>"Reset identity"</button>
+                        <button class="ghost" on:click=move |_| {
+                            if let Some(s) = storage() {
+                                let _ = s.remove_item("nocturne.rust.identity");
+                                let _ = s.remove_item("nocturne.rust.prekeys");
+                            }
+                            if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                        }>"Log out"</button>
                     </div>
                     <h3>"ℹ️ About"</h3>
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
@@ -747,7 +817,7 @@ fn App() -> impl IntoView {
                 </button>
             </nav>
         </div>
-    }
+    }.into_any()
 }
 
 async fn send_one(identity: &Identity, member: &PublicBundle, payload: &str) -> bool {
