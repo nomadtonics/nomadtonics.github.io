@@ -121,3 +121,17 @@ input,button{height:44px}
 .option-row:last-child{border-bottom:0}
 .option-icon{width:42px;height:42px;border-radius:12px;background:rgba(124,92,255,.16);display:grid;place-items:center;font-size:20px;flex:none}
 .chev{font-size:22px;color:#8b93b8}
+/* floating glass menu: no background band, content scrolls underneath */
+.app{position:relative}
+.tabbar{position:absolute;left:0;right:0;bottom:0;z-index:30;background:transparent!important;border-top:0!important;pointer-events:none}
+.tabbar .tab{pointer-events:auto}
+.app:not(.ios) .tabbar{margin:0 28px calc(10px + env(safe-area-inset-bottom));border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(38,40,52,.55)!important;backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);box-shadow:0 14px 40px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.18);padding:5px;pointer-events:auto}
+.chatlist{padding-bottom:110px}
+.screen{padding-bottom:0}
+#msgs{padding-bottom:16px}
+@media(min-width:900px){
+  .app{grid-template-rows:1fr}
+  .screen{grid-row:1}
+  .tabbar{display:flex!important;left:0;right:auto;width:360px;margin:0 14px 12px}
+  .app.ios .tabbar{margin:0 14px 12px}
+}

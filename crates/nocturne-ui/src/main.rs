@@ -739,10 +739,10 @@ fn App() -> impl IntoView {
 
             // ---------- Bottom bar ----------
             <nav class="tabbar" class:hidden=move || in_chat.get()>
-                <button class="tab" aria-label="Chats" class:on=move || tab.get() == "chats" on:click=move |_| set_tab.set("chats".into())>
+                <button class="tab" aria-label="Chats" class:on=move || tab.get() == "chats" on:click=move |_| { set_tab.set("chats".into()); }>
                     <span class="tabicon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
                 </button>
-                <button class="tab" aria-label="Profile" class:on=move || tab.get() == "profile" on:click=move |_| set_tab.set("profile".into())>
+                <button class="tab" aria-label="Profile" class:on=move || tab.get() == "profile" on:click=move |_| { set_tab.set("profile".into()); set_in_chat.set(false); }>
                     <span class="tabicon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
                 </button>
             </nav>
