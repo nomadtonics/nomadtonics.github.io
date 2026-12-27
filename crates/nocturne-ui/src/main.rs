@@ -158,6 +158,43 @@ async fn publish(identity: &Identity) -> Option<String> {
 }
 
 
+async fn upload_history(identity: &Identity) {
+    let contacts = load_contacts();
+    if contacts.is_empty() { return; }
+    if let Ok(json) = serde_json::to_string(&contacts) {
+        let blob = identity.encrypt_history(&json);
+        if let Ok(req) = Request::post(&format!("{RELAY}/v1/history/{}", identity.id()))
+            .json(&serde_json::json!({"blob": blob}))
+        {
+            let _ = req.send().await;
+        }
+    }
+}
+
+async fn restore_history(identity: &Identity, set_contacts: WriteSignal<Vec<Contact>>) {
+    if !load_contacts().is_empty() { return; }
+    if let Ok(resp) = Request::get(&format!("{RELAY}/v1/history/{}", identity.id())).send().await {
+        if let Ok(data) = resp.json::<serde_json::Value>().await {
+            if let Some(blob) = data.get("blob").and_then(|b| b.as_str()) {
+                if let Some(json) = identity.decrypt_history(blob) {
+                    if let Ok(mut list) = serde_json::from_str::<Vec<Contact>>(&json) {
+                        let now = now_ms();
+                        for c in list.iter_mut() {
+                            if c.disappear_secs > 0 {
+                                let cutoff = now - (c.disappear_secs as f64) * 1000.0;
+                                c.messages.retain(|m| m.ts >= cutoff);
+                            }
+                            c.unread = 0;
+                        }
+                        save_contacts(&list);
+                        set_contacts.set(list);
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 fn Onboarding() -> impl IntoView {
     let (mode, set_mode) = signal("welcome".to_string());
@@ -334,6 +371,8 @@ fn App() -> impl IntoView {
                     }
                 }
             }
+            restore_history(&identity, set_contacts).await;
+            upload_history(&identity).await;
             let ws_url = format!(
                 "wss://nocturne-hv4p.onrender.com/v1/ws/{}",
                 my_id
@@ -359,6 +398,7 @@ fn App() -> impl IntoView {
                 if let Some(code) = publish(&identity).await {
                     set_short_invite.set(code);
                 }
+                upload_history(&identity).await;
             }
         });
     }
@@ -574,12 +614,11 @@ fn App() -> impl IntoView {
         <div class=move || format!("app {os_class} tab-{} theme-{}", tab.get(), theme.get())>
             // ---------- Chats home: list only ----------
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
-                <div class="topbar">
-                    <span class="conn">{move || status.get()}</span>
+                <div class="topbar" style="gap:10px">
+                    <input placeholder="🔍 Search chats" style="flex:1" prop:value=search
+                        on:input=move |ev| set_search.set(event_target_value(&ev)) />
                     <button class="newchat" aria-label="New chat" on:click=move |_| set_show_new.set(true)>"＋"</button>
                 </div>
-                <div style="padding:0 14px 10px"><input placeholder="🔍 Search chats" prop:value=search
-                        on:input=move |ev| set_search.set(event_target_value(&ev)) /></div>
                 <div class="chatlist">
                     {move || {
                         let query = search.get().to_lowercase();
@@ -790,8 +829,7 @@ fn App() -> impl IntoView {
                         _ => "About & help",
                     }}</b><span></span>
                 </div>
-                <div class="card" class:hidden=move || profile_page.get() != "invite">
-                    <h3>"🎟️ One-time invite"</h3>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "invite">
                     <p class="sub">"Every invite is fresh and works once. Generate a new code for each person — there is no common code for your profile."</p>
                     {move || (!fresh_invite.get().is_empty()).then(|| view! {
                         <div class="mono" style="font-size:24px;text-align:center;margin:14px 0">{fresh_invite.get()}</div>
@@ -819,8 +857,7 @@ fn App() -> impl IntoView {
                     }>"📋 Copy invite code"</button>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="card" class:hidden=move || profile_page.get() != "profile">
-                    <h3>"👤 Profile"</h3>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "profile">
                     <label class="sub">"Display name"</label>
                     <div style="display:flex;gap:8px">
                         <input prop:value=name_in on:input=move |ev| set_name_in.set(event_target_value(&ev)) />
@@ -838,8 +875,7 @@ fn App() -> impl IntoView {
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="card" class:hidden=move || profile_page.get() != "recovery">
-                    <h3>"🔑 Recovery words"</h3>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "recovery">
                     <p class="sub">"Your 24 words log you back into this exact account on any device. Anyone with them IS you — keep them offline and secret."</p>
                     <button class="ghost" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
                         {move || if show_recovery.get() { "Hide 24 words" } else { "Show 24 words" }}
@@ -856,8 +892,7 @@ fn App() -> impl IntoView {
                     })}
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="card" class:hidden=move || profile_page.get() != "privacy">
-                    <h3>"🔒 Privacy & security"</h3>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "privacy">
                     <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
                     <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts."</p>
                     <p class="sub">"Storage: identity, contacts and chats live only on this device."</p>
@@ -906,8 +941,7 @@ fn App() -> impl IntoView {
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="card" class:hidden=move || profile_page.get() != "settings">
-                    <h3>"🔔 Notifications & appearance"</h3>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "settings">
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
                         <button class="ghost" on:click=move |_| {
                             let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
@@ -925,7 +959,7 @@ fn App() -> impl IntoView {
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="card" class:hidden=move || profile_page.get() != "about">
+                <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <h3>"ℹ️ About"</h3>
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
                     <p class="sub">"Version 0.4.0 · prototype, unaudited."</p>

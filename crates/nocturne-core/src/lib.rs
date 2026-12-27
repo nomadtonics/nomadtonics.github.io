@@ -303,6 +303,33 @@ impl Identity {
         value.to_string()
     }
 
+    fn history_key(&self) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(b"nocturne-history-v1");
+        h.update(self.signing_key.to_bytes());
+        h.update(self.x_secret.to_bytes());
+        h.finalize().into()
+    }
+
+    /// Encrypt chat history for relay storage. Only this identity
+    /// (i.e. whoever holds the 24 words) can decrypt it.
+    pub fn encrypt_history(&self, plaintext: &str) -> String {
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&self.history_key()));
+        let mut nonce = [0u8; 12];
+        OsRng.fill_bytes(&mut nonce);
+        let ct = cipher.encrypt(Nonce::from_slice(&nonce), plaintext.as_bytes()).unwrap_or_default();
+        format!("{}.{}", b64(&nonce), b64(&ct))
+    }
+
+    pub fn decrypt_history(&self, blob: &str) -> Option<String> {
+        let (n, c) = blob.split_once('.')?;
+        let nonce = unb64(n).ok()?;
+        let ct = unb64(c).ok()?;
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&self.history_key()));
+        let pt = cipher.decrypt(Nonce::from_slice(&nonce), ct.as_slice()).ok()?;
+        String::from_utf8(pt).ok()
+    }
+
     pub fn import_secret(json: &str) -> Result<Self> {
         let value: serde_json::Value =
             serde_json::from_str(json).map_err(|_| Error::Serialization)?;
