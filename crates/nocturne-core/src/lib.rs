@@ -24,6 +24,8 @@
 //! See the README for what a production version still needs
 //! (ratcheting, encrypted key storage, abuse controls, audits).
 
+pub mod epoch;
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
