@@ -1,237 +1,213 @@
-//! Nocturne relay — a deliberately "dumb" server.
+//! Nocturne relay — a deliberately "dumb" Axum server.
 //!
-//! It stores only:
-//!   * public identity bundles   (public keys + signature)
-//!   * one-time prekeys          (public halves, handed out once)
-//!   * encrypted envelopes       (ciphertext it cannot read)
+//! It stores only public identity bundles, one-time prekeys (public
+//! halves, handed out once) and encrypted envelopes (ciphertext it
+//! cannot read). No accounts, no registration: an identity exists the
+//! moment a device generates its keys.
 //!
-//! It never sees a private key, a plaintext, a phone number, or an
-//! email address. There are no accounts and no registration endpoint:
-//! an identity exists the moment a device generates its keys.
+//! It also serves the Nocturne web app at `/`, so one URL is the
+//! whole system. Live delivery is over WebSocket
+//! (`/v1/ws/:recipient_id`); HTTP polling remains as a fallback.
 //!
-//! Run:  cargo run -p nocturne-relay        (listens on 127.0.0.1:8787)
-//!
-//! Prototype notes: state is in-memory and there is no TLS, rate
-//! limiting, or persistence yet. A production relay needs all three,
-//! plus abuse controls — see the README roadmap.
+//! Prototype notes: state is in-memory; persistence, rate limiting
+//! and abuse controls are roadmap items.
 
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Path, State,
+    },
+    http::{header, StatusCode},
+    response::{Html, IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::broadcast;
+use tower_http::cors::{Any, CorsLayer};
 
-/// The Nocturne web app, embedded so one URL serves app + relay.
 const APP_HTML: &str = include_str!("../../../index.html");
 const MANIFEST: &str = include_str!("../../../manifest.webmanifest");
 const SERVICE_WORKER: &str = include_str!("../../../sw.js");
 const ICON: &str = include_str!("../../../icon.svg");
-use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
-struct State {
-    /// identity_id -> public bundle JSON
+struct Inner {
     bundles: HashMap<String, Value>,
-    /// identity_id -> stack of one-time prekey JSON values
     prekeys: HashMap<String, Vec<Value>>,
-    /// recipient_id -> queued envelope JSON values
     envelopes: HashMap<String, Vec<Value>>,
+    /// recipient_id -> live delivery channel
+    live: HashMap<String, broadcast::Sender<String>>,
 }
 
-fn main() {
+type Shared = Arc<Mutex<Inner>>;
+
+#[tokio::main]
+async fn main() {
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(8787);
-    let listener = TcpListener::bind(("0.0.0.0", port)).expect("bind relay port");
-    println!("nocturne-relay listening on http://0.0.0.0:{port}");
+    let cors = CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods(Any)
+        .allow_headers(Any);
+    let app = Router::new()
+        .route("/", get(|| async { Html(APP_HTML) }))
+        .route("/index.html", get(|| async { Html(APP_HTML) }))
+        .route(
+            "/manifest.webmanifest",
+            get(|| async { ([(header::CONTENT_TYPE, "application/manifest+json")], MANIFEST) }),
+        )
+        .route(
+            "/sw.js",
+            get(|| async { ([(header::CONTENT_TYPE, "text/javascript")], SERVICE_WORKER) }),
+        )
+        .route(
+            "/icon.svg",
+            get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], ICON) }),
+        )
+        .route("/health", get(health))
+        .route("/v1/bundles", post(post_bundle))
+        .route("/v1/bundles/{identity_id}", get(get_bundle))
+        .route("/v1/prekeys", post(post_prekeys))
+        .route("/v1/prekeys/{identity_id}", get(get_prekey))
+        .route("/v1/envelopes", post(post_envelope))
+        .route("/v1/envelopes/{recipient_id}", get(collect_envelopes))
+        .route("/v1/ws/{recipient_id}", get(ws_handler))
+        .layer(cors)
+        .with_state(Shared::default());
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
+        .await
+        .expect("bind relay port");
+    println!("nocturne-relay (axum) listening on http://0.0.0.0:{port}");
     println!("stores: public bundles, one-time prekeys, ciphertext only");
+    axum::serve(listener, app).await.expect("serve relay");
+}
 
-    let state = Arc::new(Mutex::new(State::default()));
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => {
-                let state = Arc::clone(&state);
-                std::thread::spawn(move || handle(stream, state));
-            }
-            Err(err) => eprintln!("accept error: {err}"),
-        }
+async fn health() -> Json<Value> {
+    Json(json!({
+        "status": "ok",
+        "service": "nocturne-relay",
+        "framework": "axum",
+        "accounts": "none — no phone, no email, no registration",
+        "stores": "public bundles, one-time prekeys, ciphertext envelopes only",
+        "live": "websocket /v1/ws/:recipient_id"
+    }))
+}
+
+async fn post_bundle(State(state): State<Shared>, Json(body): Json<Value>) -> Response {
+    let Some(id) = body.get("identity_id").and_then(Value::as_str).map(str::to_owned) else {
+        return error("bundle needs identity_id");
+    };
+    state.lock().unwrap().bundles.insert(id.clone(), body);
+    Json(json!({ "stored_bundle_for": id })).into_response()
+}
+
+async fn get_bundle(State(state): State<Shared>, Path(id): Path<String>) -> Response {
+    match state.lock().unwrap().bundles.get(&id) {
+        Some(bundle) => Json(bundle.clone()).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({ "error": "no bundle" }))).into_response(),
     }
 }
 
-fn handle(mut stream: TcpStream, state: Arc<Mutex<State>>) {
-    let Some((method, path, body)) = read_request(&mut stream) else {
-        return respond(&mut stream, 400, json!({"error": "bad request"}));
+async fn post_prekeys(State(state): State<Shared>, Json(body): Json<Value>) -> Response {
+    let (Some(id), Some(keys)) = (
+        body.get("identity_id").and_then(Value::as_str).map(str::to_owned),
+        body.get("prekeys").and_then(Value::as_array).cloned(),
+    ) else {
+        return error("needs identity_id and prekeys[]");
     };
-    let segments: Vec<&str> = path.trim_matches('/').split('/').collect();
-    if method == "GET" {
-        match path.as_str() {
-            "/" | "/index.html" => return respond_html(&mut stream, APP_HTML),
-            "/manifest.webmanifest" => {
-                return respond_text(&mut stream, "application/manifest+json", MANIFEST)
-            }
-            "/sw.js" => return respond_text(&mut stream, "text/javascript", SERVICE_WORKER),
-            "/icon.svg" => return respond_text(&mut stream, "image/svg+xml", ICON),
-            _ => {}
+    let mut inner = state.lock().unwrap();
+    let stack = inner.prekeys.entry(id.clone()).or_default();
+    stack.extend(keys);
+    Json(json!({ "prekeys_waiting_for": id, "count": stack.len() })).into_response()
+}
+
+async fn get_prekey(State(state): State<Shared>, Path(id): Path<String>) -> Response {
+    let mut inner = state.lock().unwrap();
+    match inner.prekeys.get_mut(&id).and_then(Vec::pop) {
+        Some(key) => Json(json!({ "identity_id": id, "prekey": key })).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({ "error": "no prekeys left" }))).into_response(),
+    }
+}
+
+async fn post_envelope(State(state): State<Shared>, Json(body): Json<Value>) -> Response {
+    let Some(recipient) = body.get("recipient_id").and_then(Value::as_str).map(str::to_owned)
+    else {
+        return error("envelope needs recipient_id");
+    };
+    let mut inner = state.lock().unwrap();
+    // Live delivery first: if the recipient is connected, push now and
+    // don't queue. Otherwise queue for their next poll/connect.
+    if let Some(tx) = inner.live.get(&recipient) {
+        if tx.receiver_count() > 0 && tx.send(body.to_string()).is_ok() {
+            return Json(json!({ "delivered_live_to": recipient })).into_response();
         }
     }
-    let mut state = state.lock().expect("state lock");
+    let queue = inner.envelopes.entry(recipient.clone()).or_default();
+    queue.push(body);
+    Json(json!({ "queued_for": recipient, "waiting": queue.len() })).into_response()
+}
 
-    let (status, payload) = match (method.as_str(), segments.as_slice()) {
-        ("OPTIONS", _) => (200, json!({"ok": true})),
-        ("GET", ["health"]) => (
-            200,
-            json!({
-                "status": "ok",
-                "service": "nocturne-relay",
-                "stores": "public bundles, one-time prekeys, ciphertext envelopes only",
-                "accounts": "none — no phone, no email, no registration"
-            }),
-        ),
+async fn collect_envelopes(State(state): State<Shared>, Path(id): Path<String>) -> Json<Value> {
+    let envelopes = state
+        .lock()
+        .unwrap()
+        .envelopes
+        .remove(&id)
+        .unwrap_or_default();
+    Json(json!({ "recipient_id": id, "envelopes": envelopes }))
+}
 
-        // Publish / fetch a public identity bundle.
-        ("POST", ["v1", "bundles"]) => match parse_body(&body) {
-            Some(bundle) => match bundle.get("identity_id").and_then(Value::as_str) {
-                Some(id) => {
-                    let id = id.to_string();
-                    state.bundles.insert(id.clone(), bundle);
-                    (201, json!({"stored": "bundle", "identity_id": id}))
-                }
-                None => (400, json!({"error": "bundle needs identity_id"})),
-            },
-            None => (400, json!({"error": "invalid JSON"})),
-        },
-        ("GET", ["v1", "bundles", id]) => match state.bundles.get(*id) {
-            Some(bundle) => (200, bundle.clone()),
-            None => (404, json!({"error": "unknown identity_id"})),
-        },
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<Shared>,
+    Path(recipient): Path<String>,
+) -> Response {
+    ws.on_upgrade(move |socket| ws_session(socket, state, recipient))
+}
 
-        // Publish one-time prekeys; fetching pops exactly one, so a
-        // prekey can never be handed to two senders.
-        ("POST", ["v1", "prekeys"]) => match parse_body(&body) {
-            Some(prekey) => match prekey.get("identity_id").and_then(Value::as_str) {
-                Some(id) => {
-                    let id = id.to_string();
-                    let queue = state.prekeys.entry(id.clone()).or_default();
-                    queue.push(prekey);
-                    (201, json!({"stored": "prekey", "identity_id": id, "available": queue.len()}))
-                }
-                None => (400, json!({"error": "prekey needs identity_id"})),
-            },
-            None => (400, json!({"error": "invalid JSON"})),
-        },
-        ("GET", ["v1", "prekeys", id]) => {
-            match state.prekeys.get_mut(*id).and_then(Vec::pop) {
-                Some(prekey) => (200, prekey),
-                None => (404, json!({"error": "no prekeys available for this identity"})),
-            }
-        }
-
-        // Drop off / collect encrypted envelopes. The relay cannot read
-        // these: no sender field, no plaintext, only ciphertext.
-        ("POST", ["v1", "envelopes"]) => match parse_body(&body) {
-            Some(envelope) => match envelope.get("recipient_id").and_then(Value::as_str) {
-                Some(id) => {
-                    let id = id.to_string();
-                    let queue = state.envelopes.entry(id.clone()).or_default();
-                    queue.push(envelope);
-                    (202, json!({"queued_for": id, "waiting": queue.len()}))
-                }
-                None => (400, json!({"error": "envelope needs recipient_id"})),
-            },
-            None => (400, json!({"error": "invalid JSON"})),
-        },
-        ("GET", ["v1", "envelopes", id]) => {
-            let waiting = state.envelopes.remove(*id).unwrap_or_default();
-            (200, json!({"recipient_id": id, "envelopes": waiting}))
-        }
-
-        _ => (404, json!({"error": "not found"})),
+async fn ws_session(socket: WebSocket, state: Shared, recipient: String) {
+    let (mut sender, mut receiver) = socket.split();
+    let (queued, mut rx) = {
+        let mut inner = state.lock().unwrap();
+        let queued = inner.envelopes.remove(&recipient).unwrap_or_default();
+        let tx = inner
+            .live
+            .entry(recipient.clone())
+            .or_insert_with(|| broadcast::channel(64).0);
+        (queued, tx.subscribe())
     };
-
-    respond(&mut stream, status, payload);
-}
-
-fn parse_body(body: &[u8]) -> Option<Value> {
-    serde_json::from_slice(body).ok()
-}
-
-/// Minimal HTTP/1.1 request reader — enough for JSON APIs, no framework.
-/// (A production relay would use axum/tokio + TLS instead.)
-fn read_request(stream: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
-    let mut buffer = Vec::new();
-    let mut chunk = [0u8; 4096];
-    let header_end;
+    for envelope in queued {
+        if sender.send(Message::Text(envelope.to_string().into())).await.is_err() {
+            return;
+        }
+    }
     loop {
-        let read = stream.read(&mut chunk).ok()?;
-        if read == 0 {
-            return None;
-        }
-        buffer.extend_from_slice(&chunk[..read]);
-        if let Some(pos) = find(&buffer, b"\r\n\r\n") {
-            header_end = pos + 4;
-            break;
-        }
-        if buffer.len() > 64 * 1024 {
-            return None;
+        tokio::select! {
+            pushed = rx.recv() => match pushed {
+                Ok(text) => {
+                    if sender.send(Message::Text(text.into())).await.is_err() { break; }
+                }
+                Err(_) => break,
+            },
+            incoming = receiver.next() => match incoming {
+                Some(Ok(Message::Ping(payload))) => {
+                    if sender.send(Message::Pong(payload)).await.is_err() { break; }
+                }
+                Some(Ok(_)) => {}
+                _ => break,
+            },
         }
     }
-
-    let headers = String::from_utf8_lossy(&buffer[..header_end]).to_string();
-    let mut lines = headers.lines();
-    let request_line = lines.next()?;
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next()?.to_string();
-    let path = parts.next()?.split('?').next()?.to_string();
-
-    let content_length: usize = lines
-        .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
-        .and_then(|(_, value)| value.trim().parse().ok())
-        .unwrap_or(0);
-
-    let mut body = buffer[header_end..].to_vec();
-    while body.len() < content_length {
-        let read = stream.read(&mut chunk).ok()?;
-        if read == 0 {
-            break;
-        }
-        body.extend_from_slice(&chunk[..read]);
-    }
-    body.truncate(content_length);
-    Some((method, path, body))
 }
 
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
-fn respond_html(stream: &mut TcpStream, html: &str) {
-    respond_text(stream, "text/html; charset=utf-8", html);
-}
-
-fn respond_text(stream: &mut TcpStream, content_type: &str, body: &str) {
-    let response = format!(
-        "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncache-control: no-cache\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes());
-}
-
-fn respond(stream: &mut TcpStream, status: u16, payload: Value) {
-    let body = payload.to_string();
-    let reason = match status {
-        200 => "OK",
-        201 => "Created",
-        202 => "Accepted",
-        400 => "Bad Request",
-        404 => "Not Found",
-        _ => "Error",
-    };
-    let response = format!(
-        "HTTP/1.1 {status} {reason}\r\ncontent-type: application/json\r\naccess-control-allow-origin: *\r\naccess-control-allow-methods: GET, POST, OPTIONS\r\naccess-control-allow-headers: content-type\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes());
+fn error(message: &str) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))).into_response()
 }

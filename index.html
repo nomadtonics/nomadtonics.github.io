@@ -233,29 +233,43 @@ function notify(c,msg){
   }
 }
 const RELAY=location.hostname.endsWith('onrender.com')?location.origin:'https://nocturne-hv4p.onrender.com';
+async function handleEnvelope(item){
+  try{
+    const env=typeof item.envelope==='string'?item.envelope:JSON.stringify(item.envelope);
+    const msg=await open(JSON.parse(env));
+    if(msg.from.id===me.id)return;
+    if(!contacts[msg.from.id])contacts[msg.from.id]={...msg.from,msgs:[],unread:0};
+    const c=contacts[msg.from.id];
+    if(c.msgs.some(m=>m.ts===msg.ts&&m.text===msg.text&&!m.mine))return;
+    c.msgs.push({text:msg.text,ts:msg.ts,mine:false,env,exp:msg.ttl?msg.ts+msg.ttl:0});
+    if(active!==c.id)c.unread=(c.unread||0)+1;
+    save();renderContacts();if(active===c.id)renderChat();notify(c,msg);
+  }catch(e){}
+}
 async function connect(){
+  const setStatus=live=>{$('status').className=live?'on':'';
+    $('status').innerHTML='<b>●</b> '+(live?'relay connected · live':'relay waking…')};
   const poll=async()=>{
     try{
       const r=await fetch(RELAY+'/v1/envelopes/'+encodeURIComponent(me.id));
       if(!r.ok)throw new Error(r.status);
-      $('status').className='on';$('status').innerHTML='<b>●</b> relay connected';
+      setStatus(true);
       const data=await r.json();
-      for(const item of data.envelopes||[]){
-        try{
-          const env=typeof item.envelope==='string'?item.envelope:JSON.stringify(item.envelope);
-          const msg=await open(JSON.parse(env));
-          if(msg.from.id===me.id)continue;
-          if(!contacts[msg.from.id])contacts[msg.from.id]={...msg.from,msgs:[],unread:0};
-          const c=contacts[msg.from.id];
-          if(c.msgs.some(m=>m.ts===msg.ts&&m.text===msg.text&&!m.mine))continue;
-          c.msgs.push({text:msg.text,ts:msg.ts,mine:false,env,exp:msg.ttl?msg.ts+msg.ttl:0});
-          if(active!==c.id)c.unread=(c.unread||0)+1;
-          save();renderContacts();if(active===c.id)renderChat();notify(c,msg);
-        }catch(e){}
-      }
-    }catch(e){$('status').className='';$('status').innerHTML='<b>●</b> relay waking…'}
+      for(const item of data.envelopes||[])await handleEnvelope(item);
+    }catch(e){setStatus(false)}
   };
-  poll();setInterval(poll,3000);
+  // WebSocket push (Axum relay); polling stays as a slow fallback.
+  const wsUrl=RELAY.replace(/^http/,'ws')+'/v1/ws/'+encodeURIComponent(me.id);
+  const openWs=()=>{
+    let ws;
+    try{ws=new WebSocket(wsUrl)}catch(e){return}
+    ws.onopen=()=>setStatus(true);
+    ws.onmessage=async e=>{try{await handleEnvelope(JSON.parse(e.data))}catch(err){}};
+    ws.onclose=()=>{setStatus(false);setTimeout(openWs,4000)};
+    ws.onerror=()=>{try{ws.close()}catch(e){}};
+  };
+  openWs();
+  poll();setInterval(poll,15000);
 }
 async function send(){
   const c=contacts[active],text=$('text').value.trim();
