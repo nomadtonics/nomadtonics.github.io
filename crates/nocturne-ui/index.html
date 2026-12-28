@@ -17,7 +17,39 @@
 window.__nocturnePrompt=null;
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__nocturnePrompt=e;});
 window.__nocturneInstall=function(){if(window.__nocturnePrompt){window.__nocturnePrompt.prompt();window.__nocturnePrompt=null;}};
-if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('/sw.js').catch(function(){});});}
+if('serviceWorker' in navigator){
+  // Register immediately (not on load) and check for a new worker
+  // on every open/foreground, so deploys reach the home-screen app
+  // without deleting and re-adding it.
+  navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(function(reg){
+    reg.update().catch(function(){});
+    document.addEventListener('visibilitychange',function(){if(!document.hidden)reg.update().catch(function(){});});
+    window.addEventListener('focus',function(){reg.update().catch(function(){});});
+  }).catch(function(){});
+  var refreshing=false;
+  var hadController=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',function(){
+    // A new worker took over: reload once so the new app code runs.
+    // First-ever install also fires this; that one must not reload.
+    if(!hadController){hadController=true;return;}
+    if(refreshing)return;
+    refreshing=true;location.reload();
+  });
+  navigator.serviceWorker.addEventListener('message',function(e){
+    var d=e.data||{};
+    if(d.type==='nocturne-open-chat'){
+      try{localStorage.setItem('nocturne.pending_chat',JSON.stringify({chat:d.chat||'',msg:d.msg||'',kind:d.kind||'chat',ts:Date.now()}));}catch(_){}
+    }
+    if(d.type==='nocturne-push-refresh'||d.type==='nocturne-open-chat'){
+      try{localStorage.setItem('nocturne.wake',String(Date.now()));}catch(_){}
+    }
+  });
+  // Wake the relay + refresh promptly when returning to the app.
+  function nocturneWake(){try{localStorage.setItem('nocturne.wake',String(Date.now()));}catch(_){}fetch('/health').catch(function(){});}
+  document.addEventListener('visibilitychange',function(){if(!document.hidden)nocturneWake();});
+  window.addEventListener('focus',nocturneWake);
+  window.addEventListener('online',nocturneWake);
+}
 </script>
 <link data-trunk rel="rust" data-wasm-opt="z">
 <link data-trunk rel="css" href="style.css">

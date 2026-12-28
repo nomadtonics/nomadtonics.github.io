@@ -133,6 +133,120 @@ fn save_contacts(list: &[Contact]) {
     }
 }
 
+// ---- Push-notification tokens (sender names without leaking them) ----
+// The relay is sealed-sender: it must not learn who sent a message
+// or anyone's display name. So each device issues every contact an
+// opaque random token, shared inside the encrypted channel. The
+// sender attaches that token to the envelope; the relay forwards
+// it in the push payload; the recipient's service worker maps it
+// to the sender's name from an on-device table only.
+fn random_token() -> String {
+    let v = js_sys::eval(
+        "(()=>{const a=new Uint8Array(18);crypto.getRandomValues(a);return Array.from(a,b=>b.toString(16).padStart(2,'0')).join('')})()",
+    )
+    .ok()
+    .and_then(|v| v.as_string())
+    .unwrap_or_default();
+    if v.len() >= 16 { v } else { format!("{}{}", new_msg_id(), new_msg_id()) }
+}
+
+fn load_json_map(key: &str) -> serde_json::Map<String, serde_json::Value> {
+    get(key)
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+/// Token this device issued to `contact_id` (rotated weekly; the
+/// previous token stays valid in the worker map for in-flight mail).
+fn my_push_token(contact_id: &str) -> String {
+    let mut map = load_json_map("nocturne.push_tokens_mine");
+    let now = now_ms();
+    let entry = map.get(contact_id).cloned().unwrap_or_default();
+    let token = entry.get("token").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let ts = entry.get("ts").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    if !token.is_empty() && now - ts < 7.0 * 24.0 * 3600.0 * 1000.0 {
+        return token;
+    }
+    let fresh = random_token();
+    map.insert(
+        contact_id.to_string(),
+        serde_json::json!({"token": fresh, "prev": token, "ts": now}),
+    );
+    set("nocturne.push_tokens_mine", &serde_json::Value::Object(map).to_string());
+    fresh
+}
+
+/// Token a contact issued to us, to attach when messaging them.
+fn their_push_token(contact_id: &str) -> Option<String> {
+    load_json_map("nocturne.push_tokens_theirs")
+        .get(contact_id)
+        .and_then(|v| v.as_str())
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
+
+fn remember_their_push_token(contact_id: &str, token: &str) {
+    if token.is_empty() || token.len() > 128 { return; }
+    let mut map = load_json_map("nocturne.push_tokens_theirs");
+    map.insert(contact_id.to_string(), serde_json::json!(token));
+    set("nocturne.push_tokens_theirs", &serde_json::Value::Object(map).to_string());
+}
+
+/// Sync token -> (display name, chat id) into the service worker's
+/// IndexedDB. Names never leave this device.
+fn sync_push_contacts(my_id: &str) {
+    let mut entries: Vec<serde_json::Value> = Vec::new();
+    for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
+        let name = if !c.name_override.is_empty() {
+            c.name_override.clone()
+        } else {
+            c.bundle.display_name.clone()
+        };
+        let token = my_push_token(&c.bundle.identity_id);
+        entries.push(serde_json::json!([token, name, c.bundle.identity_id]));
+        if let Some(prev) = load_json_map("nocturne.push_tokens_mine")
+            .get(&c.bundle.identity_id)
+            .and_then(|e| e.get("prev"))
+            .and_then(|v| v.as_str())
+            .filter(|t| !t.is_empty())
+        {
+            entries.push(serde_json::json!([prev, name, c.bundle.identity_id]));
+        }
+    }
+    let payload = serde_json::json!({
+        "type": "nocturne-contacts",
+        "entries": entries,
+    })
+    .to_string();
+    let identity_payload = serde_json::json!({
+        "type": "nocturne-identity",
+        "identityId": my_id,
+    })
+    .to_string();
+    let _ = js_sys::eval(&format!(
+        "if('serviceWorker' in navigator){{navigator.serviceWorker.ready.then(r=>{{const w=r.active||navigator.serviceWorker.controller;if(w){{w.postMessage({payload});w.postMessage({identity_payload});}}}}).catch(()=>{{}});}}"
+    ));
+}
+
+/// Re-register an existing push subscription with the relay on
+/// open (subscriptions can rotate/expire silently otherwise).
+fn refresh_push_subscription(my_id: &str) {
+    let js = r#"(async()=>{
+  try{
+    if(!('serviceWorker' in navigator)||!window.Notification||Notification.permission!=='granted')return;
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub){
+      const key=Uint8Array.from(atob('BFTDELRFT_f-JJiQLUv2A9SI_cQH3IPVFhiSlYv5cWhGXsL5PLR120AET8lb3mBn2O5Syy2okcECEFqjRXiEyWU'.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+      sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    }
+    if(sub)await fetch('/v1/push/__MYID__', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)});
+  }catch(_){}
+})()"#.replace("__MYID__", my_id);
+    let _ = js_sys::eval(&js);
+}
+
 async fn publish(identity: &Identity) -> Option<String> {
     let bundle = identity.public_bundle();
     // Top up one-time prekeys so people can message us offline.
@@ -381,25 +495,40 @@ fn App() -> impl IntoView {
                 set_short_invite.set(code);
             }
             set_status.set("● PQE ready · relay connected".into());
+            sync_push_contacts(&my_id);
+            refresh_push_subscription(&my_id);
             {
                 let av = get("nocturne.rust.avatar").filter(|a| a.starts_with("data:")).unwrap_or_default();
-                let payload = serde_json::json!({"profile": {"avatar": av, "name": identity.display_name()}}).to_string();
                 for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
+                    let payload = serde_json::json!({"profile": {"avatar": av, "name": identity.display_name(), "push_token": my_push_token(&c.bundle.identity_id)}}).to_string();
                     send_one(&identity, &c.bundle, &payload).await;
                 }
             }
             restore_history(&identity, set_contacts).await;
             upload_history(&identity).await;
+            // Live socket with reconnect + backoff. A dropped or
+            // zombie socket must never mean "no new messages until
+            // refresh" again.
             let ws_url = format!(
                 "wss://nocturne-hv4p.onrender.com/v1/ws/{}",
                 my_id
             );
-            if let Ok(mut ws) = WebSocket::open(&ws_url) {
-                while let Some(Ok(Message::Text(text))) = ws.next().await {
-                    handle_incoming(&text, &my_id, set_contacts, &identity);
+            let mut backoff_ms = 1000u32;
+            loop {
+                let mut got_any = false;
+                if let Ok(mut ws) = WebSocket::open(&ws_url) {
+                    set_status.set("● PQE ready · relay connected".into());
+                    while let Some(Ok(Message::Text(text))) = ws.next().await {
+                        got_any = true;
+                        backoff_ms = 1000;
+                        handle_incoming(&text, &my_id, set_contacts, &identity);
+                    }
                 }
+                set_status.set("● reconnecting…".into());
+                if got_any { backoff_ms = 1000; }
+                sleep_ms(backoff_ms).await;
+                backoff_ms = (backoff_ms * 2).min(30_000);
             }
-            set_status.set("● reconnecting…".into());
         });
     }
     // Re-publish bundle+prekeys every 60s: free-tier relay restarts
@@ -419,7 +548,8 @@ fn App() -> impl IntoView {
             }
         });
     }
-    // Polling fallback every 15s (also collects queued envelopes).
+    // Polling fallback every 4s (also collects queued envelopes);
+    // returning to the app sets a wake flag for an immediate poll.
     {
         let my_id = my_id.clone();
         let identity = identity.clone();
@@ -450,7 +580,104 @@ fn App() -> impl IntoView {
                     }
                     if changed { save_contacts(list); }
                 });
-                gloo_timers_sleep().await;
+                // Sleep in short slices so a wake flag (focus /
+                // visibility / push refresh) polls immediately.
+                let wake_at_start = get("nocturne.wake").unwrap_or_default();
+                for _ in 0..8 {
+                    sleep_ms(500).await;
+                    if get("nocturne.wake").unwrap_or_default() != wake_at_start {
+                        break;
+                    }
+                }
+            }
+        });
+    }
+
+    // Deep links: notification tap (warm: pending_chat in storage;
+    // cold start: ?chat=&msg= in the URL) opens that exact chat and
+    // flashes the message.
+    {
+        spawn_local(async move {
+            // Cold start from notification URL.
+            if let Some(search) = web_sys::window().and_then(|w| w.location().search().ok()) {
+                let mut chat = String::new();
+                let mut msg = String::new();
+                let mut group = false;
+                for kv in search.trim_start_matches('?').split('&') {
+                    if let Some(v) = kv.strip_prefix("chat=") { chat = v.to_string(); }
+                    if let Some(v) = kv.strip_prefix("msg=") { msg = v.to_string(); }
+                    if kv == "group=1" { group = true; }
+                }
+                if !chat.is_empty() {
+                    set(
+                        "nocturne.pending_chat",
+                        &serde_json::json!({"chat": chat, "msg": msg, "kind": if group { "group" } else { "chat" }}).to_string(),
+                    );
+                    let _ = js_sys::eval("history.replaceState(null,'','/')");
+                }
+            }
+            loop {
+                if let Some(raw) = get("nocturne.pending_chat") {
+                    if let Some(s) = storage() {
+                        let _ = s.remove_item("nocturne.pending_chat");
+                    }
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                        let chat = v.get("chat").and_then(|x| x.as_str()).unwrap_or_default().to_string();
+                        let msg = v.get("msg").and_then(|x| x.as_str()).unwrap_or_default().to_string();
+                        let kind = v.get("kind").and_then(|x| x.as_str()).unwrap_or_default().to_string();
+                        if !chat.is_empty() {
+                            // The message may still be in flight to
+                            // local storage; retry briefly.
+                            for _ in 0..20 {
+                                let list = load_contacts();
+                                let pos = if kind == "group" {
+                                    list.iter()
+                                        .enumerate()
+                                        .filter(|(_, c)| {
+                                            c.group_name.is_some()
+                                                && c.members.iter().any(|m| m.identity_id == chat)
+                                        })
+                                        .max_by_key(|(_, c)| c.unread)
+                                        .map(|(i, _)| i)
+                                        .or_else(|| {
+                                            list.iter().position(|c| {
+                                                c.bundle.identity_id == chat && c.group_name.is_none()
+                                            })
+                                        })
+                                } else {
+                                    list.iter().position(|c| {
+                                        c.bundle.identity_id == chat && c.group_name.is_none()
+                                    })
+                                };
+                                if let Some(i) = pos {
+                                    set_tab.set("chats".into());
+                                    set_active.set(i);
+                                    set_in_chat.set(true);
+                                    set_contacts.update(|list| {
+                                        if let Some(c) = list.get_mut(i) {
+                                            c.unread = 0;
+                                        }
+                                        save_contacts(list);
+                                    });
+                                    if !msg.is_empty() {
+                                        let list = load_contacts();
+                                        if let Some(idx) = list
+                                            .get(i)
+                                            .and_then(|c| c.messages.iter().position(|m| m.id == msg))
+                                        {
+                                            let _ = js_sys::eval(&format!(
+                                                "[100,400,900].forEach(t=>setTimeout(()=>{{var e=document.getElementById('msg-{idx}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),2000);}}}},t))"
+                                            ));
+                                        }
+                                    }
+                                    break;
+                                }
+                                sleep_ms(500).await;
+                            }
+                        }
+                    }
+                }
+                sleep_ms(700).await;
             }
         });
     }
@@ -563,9 +790,10 @@ fn App() -> impl IntoView {
                     let payload = serde_json::json!({
                         "group": {"name": contact.group_name, "members": contact.members},
                         "text": text,
+                        "mid": mid,
                     }).to_string();
                     for member in &contact.members {
-                        send_one(&identity, member, &payload).await;
+                        send_one_notify(&identity, member, &payload, &mid, true).await;
                     }
                     set_contacts.update(|list| {
                         if let Some(c) = list.iter_mut().find(|c| c.group_name == contact.group_name && c.bundle.identity_id == contact.bundle.identity_id) {
@@ -615,6 +843,9 @@ fn App() -> impl IntoView {
                         let body = serde_json::json!({
                             "recipient_id": contact.bundle.identity_id,
                             "envelope": serde_json::to_string(&envelope).unwrap_or_default(),
+                            "notify": true,
+                            "push_token": their_push_token(&contact.bundle.identity_id),
+                            "msg_id": mid,
                         });
                         if let Ok(req) = Request::post(&format!("{RELAY}/v1/envelopes")).json(&body)
                         {
@@ -649,10 +880,11 @@ fn App() -> impl IntoView {
         spawn_local(async move {
             publish(&updated).await;
             let av = get("nocturne.rust.avatar").filter(|a| a.starts_with("data:")).unwrap_or_default();
-            let payload = serde_json::json!({"profile": {"avatar": av, "name": updated.display_name()}}).to_string();
             for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
+                let payload = serde_json::json!({"profile": {"avatar": av, "name": updated.display_name(), "push_token": my_push_token(&c.bundle.identity_id)}}).to_string();
                 send_one(&updated, &c.bundle, &payload).await;
             }
+            sync_push_contacts(&updated.id());
         });
     };
     Effect::new(move |_| {
@@ -1075,7 +1307,7 @@ fn App() -> impl IntoView {
     const key = Uint8Array.from(atob('BFTDELRFT_f-JJiQLUv2A9SI_cQH3IPVFhiSlYv5cWhGXsL5PLR120AET8lb3mBn2O5Syy2okcECEFqjRXiEyWU'.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
     const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key});
     await fetch('/v1/push/__MYID__', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(sub)});
-    alert('Push notifications on ✓');
+    alert('Push notifications on ✓ — sender names appear once each contact has opened Nocturne after this update');
   }catch(e){ alert('Push failed: '+e.message+' (on iPhone, install Nocturne to Home Screen first)'); }
 })()"#.replace("__MYID__", &my_id);
                                 let _ = js_sys::eval(&js);
@@ -1221,7 +1453,7 @@ fn App() -> impl IntoView {
                                     let fwd = format!("↪ Forwarded\n{}", text);
                                     let payload = serde_json::json!({"mid": new_msg_id(), "text": fwd, "reply_to": ""}).to_string();
                                     spawn_local(async move {
-                                        if let Ok(id) = Identity::import_secret(&secret) { send_one(&id, &bundle, &payload).await; }
+                                        if let Ok(id) = Identity::import_secret(&secret) { send_one_notify(&id, &bundle, &payload, "", false).await; }
                                     });
                                     set_contacts.update(|list| {
                                         if let Some(c) = list.get_mut(i) {
@@ -1307,6 +1539,28 @@ fn App() -> impl IntoView {
 }
 
 async fn send_one(identity: &Identity, member: &PublicBundle, payload: &str) -> bool {
+    // Receipts, reactions and profile sync: never buzz the phone.
+    send_one_hints(identity, member, payload, false, "", false).await
+}
+
+async fn send_one_notify(
+    identity: &Identity,
+    member: &PublicBundle,
+    payload: &str,
+    mid: &str,
+    group: bool,
+) -> bool {
+    send_one_hints(identity, member, payload, true, mid, group).await
+}
+
+async fn send_one_hints(
+    identity: &Identity,
+    member: &PublicBundle,
+    payload: &str,
+    notify: bool,
+    mid: &str,
+    group: bool,
+) -> bool {
     let url = format!("{RELAY}/v1/prekeys/{}", member.identity_id);
     let prekey: Option<PrekeyPublic> = match Request::get(&url).send().await {
         Ok(resp) => resp.json::<serde_json::Value>().await.ok()
@@ -1319,6 +1573,10 @@ async fn send_one(identity: &Identity, member: &PublicBundle, payload: &str) -> 
             let body = serde_json::json!({
                 "recipient_id": member.identity_id,
                 "envelope": serde_json::to_string(&envelope).unwrap_or_default(),
+                "notify": notify,
+                "push_token": if notify { their_push_token(&member.identity_id) } else { None },
+                "msg_id": if mid.is_empty() { None } else { Some(mid) },
+                "kind": if group { Some("group") } else { None },
             });
             if let Ok(req) = Request::post(&format!("{RELAY}/v1/envelopes")).json(&body) {
                 let _ = req.send().await;
@@ -1375,6 +1633,9 @@ fn handle_incoming(
             if let Some(r) = v.get("profile") {
                 let av = r.get("avatar").and_then(|t| t.as_str()).unwrap_or_default().to_string();
                 let new_name = r.get("name").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+                if let Some(token) = r.get("push_token").and_then(|t| t.as_str()) {
+                    remember_their_push_token(&sender.identity_id, token);
+                }
                 let sid = sender.identity_id.clone();
                 set_contacts.update(|list| {
                     for c in list.iter_mut() {
@@ -1405,7 +1666,7 @@ fn handle_incoming(
             Some(v) if v.get("group").is_some() => (
                 v.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
                 Some(v.get("group").cloned().unwrap_or_default()),
-                String::new(), String::new(),
+                v.get("mid").and_then(|t| t.as_str()).unwrap_or_default().to_string(), String::new(),
             ),
             Some(v) if v.get("mid").is_some() => (
                 v.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
@@ -1422,16 +1683,17 @@ fn handle_incoming(
             let display = format!("{}: {}", sender.display_name, text);
             set_contacts.update(|list| {
                 if let Some(c) = list.iter_mut().find(|c| c.group_name.as_deref() == Some(&gname)) {
-                    c.messages.push(ChatMsg { text: display, mine: false, ts: now_ms(), id: String::new(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() });
+                    c.messages.push(ChatMsg { text: display, mine: false, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() });
                     c.unread += 1;
                 } else {
                     list.push(Contact {
-                        bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms(), id: String::new(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() }],
+                        bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() }],
                         unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0,
                     });
                 }
                 save_contacts(list);
             });
+            notify(&sender.display_name, &text);
             return;
         }
         notify(&sender.display_name, &text);
@@ -1468,13 +1730,18 @@ fn handle_incoming(
     }
 }
 
-async fn gloo_timers_sleep() {
+async fn sleep_ms(ms: u32) {
     let promise = js_sys::Promise::new(&mut |resolve, _| {
         if let Some(window) = web_sys::window() {
-            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 15000);
+            let _ = window
+                .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms as i32);
         }
     });
     let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+async fn gloo_timers_sleep() {
+    sleep_ms(15000).await;
 }
 
 fn main() {
