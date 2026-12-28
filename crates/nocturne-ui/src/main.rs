@@ -12,8 +12,8 @@ use gloo_net::websocket::{futures::WebSocket, Message};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nocturne_core::{
-    decrypt_with_prekey, encrypt_to_prekey, Envelope, Identity, PrekeyPublic, PrekeySecret,
-    PublicBundle,
+    decrypt_with_prekey, encrypt_to_prekey, message_expired, Envelope, Identity, PrekeyPublic,
+    PrekeySecret, PublicBundle,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -37,6 +37,10 @@ struct ChatMsg {
     reaction: String,
     #[serde(default)]
     reply_to: String,
+    #[serde(default)]
+    pending: bool,
+    #[serde(default)]
+    failed: bool,
 }
 
 fn new_msg_id() -> String {
@@ -305,10 +309,8 @@ async fn restore_history(identity: &Identity, set_contacts: WriteSignal<Vec<Cont
                     if let Ok(mut list) = serde_json::from_str::<Vec<Contact>>(&json) {
                         let now = now_ms();
                         for c in list.iter_mut() {
-                            if c.disappear_secs > 0 {
-                                let cutoff = now - (c.disappear_secs as f64) * 1000.0;
-                                let from = c.disappear_from; c.messages.retain(|m| m.ts < from || m.ts >= cutoff);
-                            }
+                            let (secs, from) = (c.disappear_secs, c.disappear_from);
+                            c.messages.retain(|m| !message_expired(m.ts, from, secs, now));
                             c.unread = 0;
                         }
                         save_contacts(&list);
@@ -341,7 +343,11 @@ fn Onboarding() -> impl IntoView {
                             on:input=move |ev| set_name.set(event_target_value(&ev)) />
                         <button style="width:100%;margin-top:12px" on:click=move |_| {
                             let display = name.get_untracked();
-                            let display = if display.trim().is_empty() { "Nocturne user".to_string() } else { display.trim().to_string() };
+                            if display.trim().is_empty() {
+                                set_error.set("Please enter a display name so contacts know who is messaging them.".into());
+                                return;
+                            }
+                            let display = display.trim().to_string();
                             let (identity, phrase) = Identity::generate_with_phrase(&display);
                             set("nocturne.rust.identity", &identity.export_secret());
                             set("nocturne.rust.phrase", &phrase);
@@ -349,6 +355,7 @@ fn Onboarding() -> impl IntoView {
                             set_mode.set("saved".into());
                         }>"Create my account"</button>
                         <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| set_mode.set("welcome".into())>"‹ Back"</button>
+                        <p class="sub" style="white-space:normal;color:#ff9a9a">{move || error.get()}</p>
                     </div> }.into_any(),
                     "saved" => view! { <div>
                         <h3>"🔑 Save your 24 recovery words"</h3>
@@ -441,10 +448,8 @@ fn App() -> impl IntoView {
         let mut list = load_contacts();
         let now = now_ms();
         for c in list.iter_mut() {
-            if c.disappear_secs > 0 {
-                let cutoff = now - (c.disappear_secs as f64) * 1000.0;
-                let from = c.disappear_from; c.messages.retain(|m| m.ts < from || m.ts >= cutoff);
-            }
+            let (secs, from) = (c.disappear_secs, c.disappear_from);
+            c.messages.retain(|m| !message_expired(m.ts, from, secs, now));
         }
         save_contacts(&list);
         list
@@ -479,7 +484,12 @@ fn App() -> impl IntoView {
     let (reply_quote, set_reply_quote) = signal(String::new());
     let (forward_text, set_forward_text) = signal(String::new());
     let (touch_x, set_touch_x) = signal(0.0f64);
+    let (touch_y, set_touch_y) = signal(0.0f64);
+    let (row_touch, set_row_touch) = signal((0.0f64, 0.0f64));
     let (press_ts, set_press_ts) = signal(0.0f64);
+    let (press_pos, set_press_pos) = signal((0i32, 0i32));
+    let (press_idx, set_press_idx) = signal(usize::MAX);
+    let (sending_guard, set_sending_guard) = signal((String::new(), 0.0f64));
     let os_class = {
         let ua = web_sys::window().map(|w| w.navigator().user_agent().unwrap_or_default()).unwrap_or_default();
         if ua.contains("iPhone") || ua.contains("iPad") || ua.contains("Macintosh") { "ios" }
@@ -500,7 +510,7 @@ fn App() -> impl IntoView {
             {
                 let av = get("nocturne.rust.avatar").filter(|a| a.starts_with("data:")).unwrap_or_default();
                 for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
-                    let payload = serde_json::json!({"profile": {"avatar": av, "name": identity.display_name(), "push_token": my_push_token(&c.bundle.identity_id)}}).to_string();
+                    let payload = serde_json::json!({"profile": {"avatar": av, "name": identity.display_name(), "push_token": my_push_token(&c.bundle.identity_id), "timer_secs": c.disappear_secs, "timer_from": c.disappear_from}}).to_string();
                     send_one(&identity, &c.bundle, &payload).await;
                 }
             }
@@ -555,6 +565,24 @@ fn App() -> impl IntoView {
         let identity = identity.clone();
         spawn_local(async move {
             loop {
+                // Sweep FIRST: expiry must not wait on a sleeping
+                // relay fetch. Only touch the signal when something
+                // actually expires (no 4s rebuild/flicker).
+                let sweep_needed = contacts.get_untracked().iter().any(|c| {
+                    c.messages.iter().any(|m| {
+                        message_expired(m.ts, c.disappear_from, c.disappear_secs, now_ms())
+                    })
+                });
+                if sweep_needed {
+                    set_contacts.update(|list| {
+                        let now = now_ms();
+                        for c in list.iter_mut() {
+                            let (secs, from) = (c.disappear_secs, c.disappear_from);
+                            c.messages.retain(|m| !message_expired(m.ts, from, secs, now));
+                        }
+                        save_contacts(list);
+                    });
+                }
                 if let Ok(resp) =
                     Request::get(&format!("{RELAY}/v1/envelopes/{my_id}")).send().await
                 {
@@ -566,20 +594,6 @@ fn App() -> impl IntoView {
                         }
                     }
                 }
-                // Live disappearing-messages sweep.
-                set_contacts.update(|list| {
-                    let now = now_ms();
-                    let mut changed = false;
-                    for c in list.iter_mut() {
-                        if c.disappear_secs > 0 {
-                            let cutoff = now - (c.disappear_secs as f64) * 1000.0;
-                            let before = c.messages.len();
-                            let from = c.disappear_from; c.messages.retain(|m| m.ts < from || m.ts >= cutoff);
-                            changed |= c.messages.len() != before;
-                        }
-                    }
-                    if changed { save_contacts(list); }
-                });
                 // Sleep in short slices so a wake flag (focus /
                 // visibility / push refresh) polls immediately.
                 let wake_at_start = get("nocturne.wake").unwrap_or_default();
@@ -766,44 +780,91 @@ fn App() -> impl IntoView {
             if text.is_empty() {
                 return;
             }
+            // Guard against double-tap / Enter+click duplicates.
+            let (last_text, last_ts) = sending_guard.get_untracked();
+            if last_text == text && now_ms() - last_ts < 900.0 {
+                return;
+            }
+            set_sending_guard.set((text.clone(), now_ms()));
             let Some(contact) = contacts.get_untracked().get(active.get_untracked()).cloned()
             else {
                 set_notice.set("Add a contact first.".into());
                 return;
             };
             set_draft.set(String::new());
+            let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e){e.style.height='auto';e.focus();}");
             let mid = new_msg_id();
             let reply_to = reply_quote.get_untracked();
             set_reply_quote.set(String::new());
-            if contact.note_to_self {
+            // Optimistic bubble immediately; network work happens
+            // behind it. On failure the bubble is removed and the
+            // draft restored, so a message is never silently lost.
+            let optimistic = ChatMsg { text: text.clone(), mine: true, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: !contact.note_to_self, failed: false };
+            {
+                let mid2 = mid.clone();
                 set_contacts.update(|list| {
-                    if let Some(c) = list.iter_mut().find(|c| c.note_to_self) {
-                        c.messages.push(ChatMsg { text, mine: true, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() });
+                    if let Some(c) = list.iter_mut().find(|c| {
+                        c.bundle.identity_id == contact.bundle.identity_id
+                            && c.group_name == contact.group_name
+                            && c.note_to_self == contact.note_to_self
+                    }) {
+                        if !c.messages.iter().any(|m| m.id == mid2) {
+                            c.messages.push(optimistic);
+                        }
                     }
                     save_contacts(list);
                 });
+            }
+            if contact.note_to_self {
                 return;
             }
             let identity = identity.clone();
             spawn_local(async move {
+                let fail = |notice: String| {
+                    set_contacts.update(|list| {
+                        for c in list.iter_mut() {
+                            c.messages.retain(|m| m.id != mid);
+                        }
+                        save_contacts(list);
+                    });
+                    if draft.get_untracked().is_empty() {
+                        set_draft.set(text.clone());
+                    }
+                    set_notice.set(notice);
+                };
+                let done = |mid: &str| {
+                    let mid = mid.to_string();
+                    set_contacts.update(|list| {
+                        for c in list.iter_mut() {
+                            for m in c.messages.iter_mut() {
+                                if m.id == mid { m.pending = false; }
+                            }
+                        }
+                        save_contacts(list);
+                    });
+                };
                 if contact.group_name.is_some() {
                     let payload = serde_json::json!({
                         "group": {"name": contact.group_name, "members": contact.members},
                         "text": text,
                         "mid": mid,
+                        "sent_ts": now_ms(),
+                        "timer_secs": contact.disappear_secs,
+                        "timer_from": contact.disappear_from,
                     }).to_string();
+                    // Members concurrently, not one-after-another.
                     for member in &contact.members {
-                        send_one_notify(&identity, member, &payload, &mid, true).await;
+                        let identity = identity.clone();
+                        let member = member.clone();
+                        let payload = payload.clone();
+                        let mid = mid.clone();
+                        spawn_local(async move {
+                            send_one_notify(&identity, &member, &payload, &mid, true).await;
+                        });
                     }
-                    set_contacts.update(|list| {
-                        if let Some(c) = list.iter_mut().find(|c| c.group_name == contact.group_name && c.bundle.identity_id == contact.bundle.identity_id) {
-                            c.messages.push(ChatMsg { text, mine: true, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() });
-                        }
-                        save_contacts(list);
-                    });
+                    done(&mid);
                     return;
                 }
-                // Fetch one of their one-time prekeys from the relay.
                 let url = format!("{RELAY}/v1/prekeys/{}", contact.bundle.identity_id);
                 let prekey: Option<PrekeyPublic> = match Request::get(&url).send().await {
                     Ok(resp) => resp
@@ -814,14 +875,12 @@ fn App() -> impl IntoView {
                     Err(_) => None,
                 };
                 let Some(prekey) = prekey else {
-                    set_notice.set("No prekeys left for them — ask them to open Nocturne.".into());
+                    fail("No prekeys left for them — ask them to open Nocturne. Your message is back in the box.".into());
                     return;
                 };
-                let payload = serde_json::json!({"mid": mid, "text": text, "reply_to": reply_to}).to_string();
+                let payload = serde_json::json!({"mid": mid, "text": text, "reply_to": reply_to, "sent_ts": now_ms(), "timer_secs": contact.disappear_secs, "timer_from": contact.disappear_from}).to_string();
                 let mut bundle = contact.bundle.clone();
                 if encrypt_to_prekey(&identity, &bundle, &prekey, &payload).is_err() {
-                    // Stored bundle may be stale/corrupted (e.g. name edited
-                    // locally breaks its signature): refetch the signed one.
                     if let Ok(resp) = Request::get(&format!("{RELAY}/v1/bundles/{}", contact.bundle.identity_id)).send().await {
                         if let Ok(data) = resp.json::<serde_json::Value>().await {
                             if let Some(b) = serde_json::from_value::<PublicBundle>(data.clone()).ok()
@@ -847,21 +906,17 @@ fn App() -> impl IntoView {
                             "push_token": their_push_token(&contact.bundle.identity_id),
                             "msg_id": mid,
                         });
-                        if let Ok(req) = Request::post(&format!("{RELAY}/v1/envelopes")).json(&body)
-                        {
-                            let _ = req.send().await;
+                        let posted = match Request::post(&format!("{RELAY}/v1/envelopes")).json(&body) {
+                            Ok(req) => req.send().await.is_ok(),
+                            Err(_) => false,
+                        };
+                        if posted {
+                            done(&mid);
+                        } else {
+                            fail("Could not reach the relay — your message is back in the box.".into());
                         }
-                        set_contacts.update(|list| {
-                            if let Some(c) = list
-                                .iter_mut()
-                                .find(|c| c.bundle.identity_id == contact.bundle.identity_id)
-                            {
-                                c.messages.push(ChatMsg { text, mine: true, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() });
-                            }
-                            save_contacts(list);
-                        });
                     }
-                    Err(e) => set_notice.set(format!("Encryption failed: {e:?}")),
+                    Err(e) => fail(format!("Encryption failed: {e:?} — your message is back in the box.")),
                 }
             });
         }
@@ -887,12 +942,73 @@ fn App() -> impl IntoView {
             sync_push_contacts(&updated.id());
         });
     };
-    Effect::new(move |_| {
-        let _ = in_chat.get();
-        let _ = active.get();
-        let _ = contacts.get().get(active.get_untracked()).map(|c| c.messages.len());
-        let _ = js_sys::eval("[0,50,200,600,1200].forEach(t=>setTimeout(()=>{var e=document.getElementById('msgs');if(e&&e.lastElementChild)e.lastElementChild.scrollIntoView({block:'end'});},t))");
+    // Scroll: jump to latest when a chat opens; afterwards only
+    // follow new messages if the user is already near the bottom,
+    // so reading history is never yanked away.
+    Effect::new(move |prev: Option<(bool, usize, usize)>| {
+        let now_in = in_chat.get();
+        let now_active = active.get();
+        let count = contacts.get().get(now_active).map(|c| c.messages.len()).unwrap_or(0);
+        let opened = prev.map(|(pi, pa, _)| !pi || pa != now_active).unwrap_or(true);
+        if now_in {
+            if opened {
+                let _ = js_sys::eval("[0,80,300].forEach(t=>setTimeout(()=>{var e=document.getElementById('msgs');if(e)e.scrollTop=e.scrollHeight;},t))");
+            } else if prev.map(|(_, _, pc)| count > pc).unwrap_or(false) {
+                let _ = js_sys::eval("var e=document.getElementById('msgs');if(e&&(e.scrollHeight-e.scrollTop-e.clientHeight)<280){requestAnimationFrame(()=>{e.scrollTop=e.scrollHeight;});}");
+            }
+        }
+        (now_in, now_active, count)
     });
+    // Publish UI state for handle_incoming (unread suppression).
+    Effect::new(move |_| {
+        let active_id = contacts.get().get(active.get()).map(|c| c.bundle.identity_id.clone()).unwrap_or_default();
+        let group = contacts.get().get(active.get()).and_then(|c| c.group_name.clone()).unwrap_or_default();
+        set("nocturne.ui_state", &serde_json::json!({
+            "in_chat": in_chat.get(), "tab": tab.get(),
+            "active_id": active_id, "group": group,
+        }).to_string());
+    });
+    // Notices auto-expire instead of shifting layout forever.
+    Effect::new(move |_| {
+        let current = notice.get();
+        if !current.is_empty() {
+            spawn_local(async move {
+                sleep_ms(4000).await;
+                if notice.get_untracked() == current {
+                    set_notice.set(String::new());
+                }
+            });
+        }
+    });
+    // Browser/Android back + profile first-entry scroll fix.
+    {
+        spawn_local(async move {
+            let _ = js_sys::eval("try{history.pushState({nocturne:1},'');window.addEventListener('popstate',function(){try{localStorage.setItem('nocturne.back',String(Date.now()));history.pushState({nocturne:1},'');}catch(_){}});}catch(_){}");
+            let mut last_back = get("nocturne.back").unwrap_or_default();
+            loop {
+                sleep_ms(350).await;
+                let cur = get("nocturne.back").unwrap_or_default();
+                if cur != last_back {
+                    last_back = cur;
+                    if selected_msg.get_untracked().is_some() {
+                        set_selected_msg.set(None);
+                    } else if show_new.get_untracked() {
+                        set_show_new.set(false);
+                    } else if show_options.get_untracked() {
+                        set_show_options.set(false);
+                    } else if !forward_text.get_untracked().is_empty() {
+                        set_forward_text.set(String::new());
+                    } else if in_chat.get_untracked() {
+                        set_in_chat.set(false);
+                    } else if tab.get_untracked() == "profile" && profile_page.get_untracked() != "main" {
+                        set_profile_page.set("main".into());
+                    } else if tab.get_untracked() == "profile" {
+                        set_tab.set("chats".into());
+                    }
+                }
+            }
+        });
+    }
     let note_bundle = invite.clone();
 
     let identity_secret = identity.export_secret();
@@ -901,10 +1017,18 @@ fn App() -> impl IntoView {
             // ---------- Chats home: list only ----------
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
                 <div class="topbar" style="gap:10px">
-                    <input placeholder="🔍 Search chats" style="flex:1" prop:value=search
-                        on:input=move |ev| set_search.set(event_target_value(&ev)) />
+                    <div class="search-wrap">
+                        <input placeholder="🔍 Search chats" prop:value=search
+                            on:input=move |ev| set_search.set(event_target_value(&ev)) />
+                        {move || (!search.get().is_empty()).then(|| view! {
+                            <button class="search-clear" aria-label="Clear search" on:click=move |_| set_search.set(String::new())>"✕"</button>
+                        })}
+                    </div>
                     <button class="newchat" aria-label="New chat" on:click=move |_| set_show_new.set(true)>"＋"</button>
                 </div>
+                {move || status.get().contains("reconnecting").then(|| view! {
+                    <div class="conn-banner">"● Reconnecting to relay… messages will arrive when it wakes"</div>
+                })}
                 <div class="chatlist">
                     {move || {
                         let query = search.get().to_lowercase();
@@ -913,7 +1037,12 @@ fn App() -> impl IntoView {
                                 || c.bundle.display_name.to_lowercase().contains(&query)
                                 || c.group_name.as_deref().unwrap_or_default().to_lowercase().contains(&query))
                             .collect();
-                        if list.is_empty() {
+                        if list.is_empty() && !query.is_empty() {
+                            view! { <div class="empty"><div style="font-size:52px">"🔍"</div>
+                                <p>"No chats match your search."</p>
+                                <button class="ghost" on:click=move |_| set_search.set(String::new())>"Clear search"</button>
+                            </div> }.into_any()
+                        } else if list.is_empty() {
                             view! { <div class="empty"><div style="font-size:52px">"🌙"</div>
                                 <p>"No chats yet."</p>
                                 <button on:click=move |_| set_show_new.set(true)>"＋ Start a chat"</button>
@@ -928,11 +1057,19 @@ fn App() -> impl IntoView {
                                     else if contact.group_name.is_some() { "👥".to_string() }
                                     else { name.chars().next().unwrap_or('?').to_string() };
                                 let unread = contact.unread;
+                                let last_ts = contact.messages.last().map(|m| fmt_time(m.ts)).unwrap_or_default();
                                 let contact_avatar = contact.avatar.clone();
                                 view! {
-                                    <div class="contact" on:pointerup={
+                                    <div class="contact"
+                                        on:pointerdown=move |ev| set_row_touch.set((ev.client_x() as f64, ev.client_y() as f64))
+                                        on:pointercancel=move |_| set_row_touch.set((-9999.0, -9999.0))
+                                        on:pointerup={
                                         let secret_json = identity_secret.clone();
-                                        move |_| {
+                                        move |ev| {
+                                        let (sx, sy) = row_touch.get_untracked();
+                                        if (ev.client_x() as f64 - sx).abs() > 12.0 || (ev.client_y() as f64 - sy).abs() > 12.0 {
+                                            return;
+                                        }
                                         set_active.set(i);
                                         set_in_chat.set(true);
                                         let mut seen_ids: Vec<String> = vec![];
@@ -970,7 +1107,8 @@ fn App() -> impl IntoView {
                                             view! { <div class="avatar">{icon}</div> }.into_any()
                                         }}
                                         <div style="min-width:0;flex:1"><b>{name}</b><div class="sub">{last}</div></div>
-                                        {(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}
+                                        <div class="row-meta"><span class="row-time">{last_ts}</span>
+                                        {(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}</div>
                                     </div>
                                 }
                             }).collect_view().into_any()
@@ -981,10 +1119,12 @@ fn App() -> impl IntoView {
 
             // ---------- Chat ----------
             <section class="screen chat-screen" class:hidden=move || !in_chat.get()
-                on:pointerdown=move |ev| set_touch_x.set(ev.client_x() as f64)
+                on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_touch_y.set(ev.client_y() as f64); }
+                on:pointercancel=move |_| set_touch_x.set(-9999.0)
                 on:pointerup=move |ev| {
                     let start = touch_x.get_untracked();
-                    if start < 60.0 && (ev.client_x() as f64) - start > 80.0 { set_in_chat.set(false); }
+                    let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
+                    if start >= 0.0 && start < 40.0 && (ev.client_x() as f64) - start > 80.0 && dy < 60.0 { set_in_chat.set(false); }
                 }>
                 <div class="topbar">
                     <button class="ghost back" on:click=move |_| set_in_chat.set(false)>"‹"</button>
@@ -994,6 +1134,7 @@ fn App() -> impl IntoView {
                         else if !c.name_override.is_empty() { c.name_override.clone() } else { c.bundle.display_name.clone() }
                     }).unwrap_or_default()}</b>
                     <span class="conn">{move || {
+                        if status.get().contains("reconnecting") { return "● reconnecting…".to_string(); }
                         let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
                         if secs > 0 { format!("🔒 PQE · ⏳ {}", timer_label(secs)) } else { "🔒 PQE".to_string() }
                     }}</span>
@@ -1018,41 +1159,57 @@ fn App() -> impl IntoView {
                             let msg_text = m.text.clone();
                             let msg_text_row = msg_text.clone();
                             let reaction = m.reaction.clone();
-                            let ticks = if !m.mine { "" } else if m.seen > 0.0 { " ✓✓" } else if m.delivered > 0.0 { " ✓✓" } else { " ✓" };
+                            let ticks = if !m.mine { "" } else if m.failed { " ⚠" } else if m.pending { " 🕐" } else if m.seen > 0.0 { " ✓✓" } else if m.delivered > 0.0 { " ✓✓" } else { " ✓" };
                             let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
                             view! {
                             <div class="msg-row" style="width:100%;display:flex"
-                                on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); }
+                                on:pointerdown=move |ev| {
+                                    set_row_touch.set((ev.client_x() as f64, ev.client_y() as f64));
+                                    set_press_ts.set(now_ms());
+                                    set_press_pos.set((ev.client_x(), ev.client_y()));
+                                    set_press_idx.set(idx);
+                                    let started = now_ms();
+                                    spawn_local(async move {
+                                        sleep_ms(520).await;
+                                        // Still pressing same bubble, barely moved: long-press.
+                                        if press_idx.get_untracked() == idx
+                                            && (press_ts.get_untracked() - started).abs() < 1.0 {
+                                            let (px, py) = press_pos.get_untracked();
+                                            set_msg_menu_pos.set((px, py));
+                                            set_selected_msg.set(Some(idx));
+                                            set_press_idx.set(usize::MAX);
+                                        }
+                                    });
+                                }
                                 on:pointermove=move |ev| {
-                                    let dx = (ev.client_x() as f64) - touch_x.get_untracked();
-                                    if dx < 0.0 && dx > -90.0 {
+                                    let (sx, sy) = row_touch.get_untracked();
+                                    let dx = (ev.client_x() as f64) - sx;
+                                    let dy = (ev.client_y() as f64) - sy;
+                                    if dx.abs() > 10.0 || dy.abs() > 10.0 {
+                                        set_press_idx.set(usize::MAX);
+                                    }
+                                    if dx < 0.0 && dx > -90.0 && dx.abs() > dy.abs() * 1.4 {
                                         let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e)e.style.transform='translateX({dx}px)'"));
                                     }
                                 }
-                                on:pointerup=move |ev| {
+                                on:pointercancel=move |_| {
+                                    set_press_idx.set(usize::MAX);
                                     let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e){{e.style.transition='transform .18s';e.style.transform='';setTimeout(()=>e.style.transition='',200);}}"));
-                                    if (ev.client_x() as f64) - touch_x.get_untracked() < -60.0 {
+                                }
+                                on:pointerup=move |ev| {
+                                    set_press_idx.set(usize::MAX);
+                                    let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e){{e.style.transition='transform .18s';e.style.transform='';setTimeout(()=>e.style.transition='',200);}}"));
+                                    let (sx, sy) = row_touch.get_untracked();
+                                    let dx = (ev.client_x() as f64) - sx;
+                                    let dy = (ev.client_y() as f64) - sy;
+                                    if dx < -60.0 && dx.abs() > dy.abs() * 1.4 {
                                         set_reply_quote.set(msg_text_row.clone());
+                                        let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();");
                                     }
                                 }>
                             <div id=format!("msg-{idx}") class=if m.mine { "msg me" } else { "msg them" }
-                                on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_press_ts.set(now_ms()); }
-                                on:pointermove=move |ev| {
-                                    let dx = (ev.client_x() as f64) - touch_x.get_untracked();
-                                    if dx < 0.0 && dx > -90.0 {
-                                        let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e)e.style.transform='translateX({dx}px)'"));
-                                    }
-                                }
-                                on:pointerup=move |ev| {
-                                    let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{idx}');if(e){{e.style.transition='transform .18s';e.style.transform='';setTimeout(()=>e.style.transition='',200);}}"));
-                                    if (ev.client_x() as f64) - touch_x.get_untracked() < -60.0 {
-                                        set_reply_quote.set(msg_text.clone());
-                                    } else if now_ms() - press_ts.get_untracked() > 450.0 {
-                                        set_msg_menu_pos.set((ev.client_x(), ev.client_y()));
-                                        set_selected_msg.set(Some(idx));
-                                    }
-                                }
-                                on:contextmenu=move |ev| { ev.prevent_default(); set_msg_menu_pos.set((ev.client_x(), ev.client_y())); set_selected_msg.set(Some(idx)); }>
+                                class:new=move || idx + 1 == contacts.get_untracked().get(active.get_untracked()).map(|c| c.messages.len()).unwrap_or(0)
+                                on:contextmenu=move |ev| { ev.prevent_default(); }>
                                 <button class="msg-dots" aria-label="Message options" on:click=move |ev| { ev.stop_propagation(); set_msg_menu_pos.set((ev.client_x(), ev.client_y())); set_selected_msg.set(Some(idx)); }>"⋮"</button>
                                 {(!quote.is_empty()).then(|| view! { <div class="quote" on:click=move |_| {
                                     if let Some(t) = quote_target {
@@ -1072,26 +1229,42 @@ fn App() -> impl IntoView {
                         <button class="ghost" style="border:0;margin-left:auto" on:click=move |_| set_reply_quote.set(String::new())>"✕"</button></div>
                 })}
                 {move || (!notice.get().is_empty()).then(|| view! {
-                    <div class="timer-banner" style="background:rgba(255,120,120,.15);border-color:rgba(255,120,120,.4)">{notice.get()}</div>
+                    <div class="notice-toast">{notice.get()}</div>
                 })}
                 <div id="composer" class:hidden=move || contacts.get().is_empty()>
-                    <input placeholder="Message…"
+                    <textarea id="composer-input" rows="1" placeholder="Message…" enterkeyhint="send"
                         prop:value=draft
-                        on:input=move |ev| set_draft.set(event_target_value(&ev))
+                        on:input=move |ev| {
+                            set_draft.set(event_target_value(&ev));
+                            let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e){e.style.height='auto';e.style.height=Math.min(e.scrollHeight,124)+'px';}");
+                        }
                         on:keydown={
                             let send = send.clone();
-                            move |ev| if ev.key() == "Enter" { send() }
+                            move |ev| {
+                                // Desktop: Enter sends, Shift+Enter newline.
+                                // Mobile: Enter is a newline (Send button sends).
+                                let wide = web_sys::window().map(|w| w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0) >= 900.0).unwrap_or(false);
+                                if ev.key() == "Enter" && !ev.shift_key() && wide {
+                                    ev.prevent_default();
+                                    send();
+                                }
+                            }
                         } />
-                    <button on:click=move |_| send()>"Send"</button>
+                    <button class="send-btn" class:send-disabled=move || draft.get().trim().is_empty()
+                        aria-label="Send message"
+                        on:pointerdown=move |ev| ev.prevent_default()
+                        on:click=move |_| send()>"Send"</button>
                 </div>
             </section>
 
             // ---------- Profile & settings ----------
-            <section class="screen scroll" class:hidden=move || tab.get() != "profile" || in_chat.get()
-                on:pointerdown=move |ev| set_touch_x.set(ev.client_x() as f64)
+            <section class="screen scroll" id="profile-scroll" class:hidden=move || tab.get() != "profile" || in_chat.get()
+                on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_touch_y.set(ev.client_y() as f64); }
+                on:pointercancel=move |_| set_touch_x.set(-9999.0)
                 on:pointerup=move |ev| {
                     let start = touch_x.get_untracked();
-                    if start < 60.0 && (ev.client_x() as f64) - start > 80.0 { set_profile_page.set("main".into()); }
+                    let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
+                    if start >= 0.0 && start < 40.0 && (ev.client_x() as f64) - start > 80.0 && dy < 60.0 { set_profile_page.set("main".into()); }
                 }>
                 <div class="card profile-head" class:hidden=move || profile_page.get() != "main">
                     <label class="profile-photo" title="Change photo">
@@ -1251,12 +1424,26 @@ fn App() -> impl IntoView {
                                 on:click=move |_| {
                                     set("nocturne.rust.default_disappear", &secs.to_string());
                                     set_default_timer.set(secs);
+                                    let from = now_ms();
                                     set_contacts.update(|list| {
                                         for c in list.iter_mut() {
                                             c.disappear_secs = secs;
-                                            c.disappear_from = now_ms();
+                                            c.disappear_from = from;
                                         }
                                         save_contacts(list);
+                                    });
+                                    let secret = get("nocturne.rust.identity").unwrap_or_default();
+                                    spawn_local(async move {
+                                        if let Ok(id) = Identity::import_secret(&secret) {
+                                            for c in load_contacts().iter().filter(|c| !c.note_to_self) {
+                                                let payload = serde_json::json!({"timer": {"secs": secs, "from": from, "group": c.group_name.clone().unwrap_or_default()}}).to_string();
+                                                if c.group_name.is_some() {
+                                                    for member in &c.members { send_one(&id, member, &payload).await; }
+                                                } else {
+                                                    send_one(&id, &c.bundle, &payload).await;
+                                                }
+                                            }
+                                        }
                                     });
                                     set_notice.set(if secs == 0 { "Default disappearing: off".into() } else { "Default disappearing on for all chats ⏳".into() });
                                 }>{*label}</button> }
@@ -1302,13 +1489,13 @@ fn App() -> impl IntoView {
                                 let js = r#"(async()=>{
   try{
     const perm = await Notification.requestPermission();
-    if(perm!=='granted'){alert('Notifications not allowed');return;}
+    if(perm!=='granted'){window.__nocturneToast&&window.__nocturneToast('Notifications not allowed');return;}
     const reg = await navigator.serviceWorker.ready;
     const key = Uint8Array.from(atob('BFTDELRFT_f-JJiQLUv2A9SI_cQH3IPVFhiSlYv5cWhGXsL5PLR120AET8lb3mBn2O5Syy2okcECEFqjRXiEyWU'.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
     const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:key});
     await fetch('/v1/push/__MYID__', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(sub)});
-    alert('Push notifications on ✓ — sender names appear once each contact has opened Nocturne after this update');
-  }catch(e){ alert('Push failed: '+e.message+' (on iPhone, install Nocturne to Home Screen first)'); }
+    window.__nocturneToast&&window.__nocturneToast('Push notifications on ✓');
+  }catch(e){ window.__nocturneToast&&window.__nocturneToast('Push failed: '+e.message+' (on iPhone, install Nocturne to Home Screen first)'); }
 })()"#.replace("__MYID__", &my_id);
                                 let _ = js_sys::eval(&js);
                             }
@@ -1337,6 +1524,7 @@ fn App() -> impl IntoView {
                                 prop:value=invite_in
                                 on:input=move |ev| set_invite_in.set(event_target_value(&ev)) />
                             <button style="width:100%" on:click=add_contact>"Start encrypted chat"</button>
+                            {move || (!notice.get().is_empty()).then(|| view! { <p class="error-text">{notice.get()}</p> })}
                             <button class="ghost" style="width:100%" on:click=move |_| {
                                 set_contacts.update(|list| {
                                     if !list.iter().any(|c| c.note_to_self) {
@@ -1385,7 +1573,7 @@ fn App() -> impl IntoView {
                             let (x, y) = msg_menu_pos.get();
                             let w = web_sys::window().map(|w| w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(400.0) as i32).unwrap_or(400);
                             let h = web_sys::window().map(|w| w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(700.0) as i32).unwrap_or(700);
-                            let left = (x - 240).clamp(8, (w - 268).max(8));
+                            let left = (x - 200).clamp(8, (w - 236).max(8));
                             if y > h / 2 { format!("left:{left}px;bottom:{}px", (h - y + 8).max(8)) }
                             else { format!("left:{left}px;top:{}px", y + 8) }
                         } on:click=move |ev| ev.stop_propagation()>
@@ -1451,13 +1639,13 @@ fn App() -> impl IntoView {
                                     let secret = get("nocturne.rust.identity").unwrap_or_default();
                                     let bundle = bundle.clone();
                                     let fwd = format!("↪ Forwarded\n{}", text);
-                                    let payload = serde_json::json!({"mid": new_msg_id(), "text": fwd, "reply_to": ""}).to_string();
+                                    let payload = serde_json::json!({"mid": new_msg_id(), "text": fwd, "reply_to": "", "sent_ts": now_ms()}).to_string();
                                     spawn_local(async move {
                                         if let Ok(id) = Identity::import_secret(&secret) { send_one_notify(&id, &bundle, &payload, "", false).await; }
                                     });
                                     set_contacts.update(|list| {
                                         if let Some(c) = list.get_mut(i) {
-                                            c.messages.push(ChatMsg { text: fwd, mine: true, ts: now_ms(), id: new_msg_id(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() });
+                                            c.messages.push(ChatMsg { text: fwd, mine: true, ts: now_ms(), id: new_msg_id(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false });
                                         }
                                         save_contacts(list);
                                     });
@@ -1476,7 +1664,7 @@ fn App() -> impl IntoView {
                     <div class="sheet-backdrop" on:click=move |_| set_show_options.set(false)>
                         <div class="sheet" on:click=move |ev| ev.stop_propagation()>
                             <div style="display:flex;align-items:center"><h3>"Chat options"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_show_options.set(false)>"✕"</button></div>
-                            {contact.map(|c| view! {
+                            {contact.clone().filter(|c| !c.note_to_self).map(|c| view! {
                                 <p class="mono">"Fingerprint: " {c.bundle.identity_id.clone()}</p>
                                 <p class="sub">"Verify this fingerprint with them in person to be sure no one is in the middle."</p>
                             })}
@@ -1493,18 +1681,39 @@ fn App() -> impl IntoView {
                                     let secs = *secs;
                                     view! { <button class="ghost" class:on=move || contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0) == secs
                                         on:click=move |_| {
+                                            let from = now_ms();
+                                            let target = contacts.get_untracked().get(active.get_untracked()).cloned();
                                             set_contacts.update(|list| {
                                                 if let Some(c) = list.get_mut(active.get_untracked()) {
                                                     c.disappear_secs = secs;
-                                                    c.disappear_from = now_ms();
+                                                    c.disappear_from = from;
                                                 }
                                                 save_contacts(list);
                                             });
-                                            set_notice.set(if secs == 0 { "Disappearing messages off".into() } else { "Disappearing messages on ⏳".into() });
+                                            // Sync the timer to the other side so
+                                            // messages expire on BOTH phones.
+                                            if let Some(target) = target {
+                                                if !target.note_to_self {
+                                                    let secret = get("nocturne.rust.identity").unwrap_or_default();
+                                                    spawn_local(async move {
+                                                        if let Ok(id) = Identity::import_secret(&secret) {
+                                                            let payload = serde_json::json!({"timer": {"secs": secs, "from": from, "group": target.group_name.clone().unwrap_or_default()}}).to_string();
+                                                            if target.group_name.is_some() {
+                                                                for member in &target.members {
+                                                                    send_one(&id, member, &payload).await;
+                                                                }
+                                                            } else {
+                                                                send_one(&id, &target.bundle, &payload).await;
+                                                            }
+                                                        }
+                                                    });
+                                                }
+                                            }
+                                            set_notice.set(if secs == 0 { "Disappearing messages off".into() } else { "Disappearing messages on ⏳ — applies to new messages on both sides".into() });
                                         }>{*label}</button> }
                                 }).collect_view()}
                             </div>
-                            <button class="ghost" style="width:100%" on:click=move |_| {
+                            <button class="ghost" style="width:100%" class:hidden=move || contacts.get().get(active.get()).map(|c| c.note_to_self).unwrap_or(false) on:click=move |_| {
                                 set_contacts.update(|list| {
                                     if let Some(c) = list.get_mut(active.get_untracked()) { c.blocked = !c.blocked; }
                                     save_contacts(list);
@@ -1527,10 +1736,10 @@ fn App() -> impl IntoView {
 
             // ---------- Bottom bar ----------
             <nav class="tabbar" class:hidden=move || in_chat.get()>
-                <button class="tab" aria-label="Chats" class:on=move || tab.get() == "chats" on:click=move |_| { set_tab.set("chats".into()); }>
+                <button class="tab" aria-label="Chats" class:on=move || tab.get() == "chats" on:click=move |_| { set_tab.set("chats".into()); set_in_chat.set(false); let _ = js_sys::eval("var e=document.querySelector('.chatlist');if(e)e.scrollTop=0;"); }>
                     <span class="tabicon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
                 </button>
-                <button class="tab" aria-label="Profile" class:on=move || tab.get() == "profile" on:click=move |_| { set_tab.set("profile".into()); set_in_chat.set(false); }>
+                <button class="tab" aria-label="Profile" class:on=move || tab.get() == "profile" on:click=move |_| { set_tab.set("profile".into()); set_in_chat.set(false); set_profile_page.set("main".into()); let _ = js_sys::eval("requestAnimationFrame(()=>{var e=document.getElementById('profile-scroll');if(e)e.scrollTop=0;});"); }>
                     <span class="tabicon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
                 </button>
             </nav>
@@ -1597,6 +1806,23 @@ fn notify(title: &str, body: &str) {
     }
 }
 
+fn ui_state() -> serde_json::Value {
+    get("nocturne.ui_state")
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+fn chat_is_open(contact_id: &str, group_name: Option<&str>) -> bool {
+    let st = ui_state();
+    if !st.get("in_chat").and_then(|v| v.as_bool()).unwrap_or(false) {
+        return false;
+    }
+    match group_name {
+        Some(g) => st.get("group").and_then(|v| v.as_str()) == Some(g),
+        None => st.get("active_id").and_then(|v| v.as_str()) == Some(contact_id)
+            && st.get("group").and_then(|v| v.as_str()).unwrap_or_default().is_empty(),
+    }
+}
+
 fn handle_incoming(
     raw: &str,
     my_id: &str,
@@ -1637,11 +1863,38 @@ fn handle_incoming(
                     remember_their_push_token(&sender.identity_id, token);
                 }
                 let sid = sender.identity_id.clone();
+                let t_secs = r.get("timer_secs").and_then(|t| t.as_u64());
+                let t_from = r.get("timer_from").and_then(|t| t.as_f64()).unwrap_or(0.0);
                 set_contacts.update(|list| {
                     for c in list.iter_mut() {
                         if c.bundle.identity_id == sid && c.group_name.is_none() {
                             if !av.is_empty() { c.avatar = av.clone(); }
                             if !new_name.is_empty() { c.name_override = new_name.clone(); }
+                            if let Some(secs) = t_secs {
+                                c.disappear_secs = secs;
+                                c.disappear_from = t_from;
+                            }
+                        }
+                    }
+                    save_contacts(list);
+                });
+                return;
+            }
+            if let Some(r) = v.get("timer") {
+                let secs = r.get("secs").and_then(|t| t.as_u64()).unwrap_or(0);
+                let from = r.get("from").and_then(|t| t.as_f64()).unwrap_or(0.0);
+                let gname = r.get("group").and_then(|t| t.as_str()).unwrap_or_default().to_string();
+                let sid = sender.identity_id.clone();
+                set_contacts.update(|list| {
+                    for c in list.iter_mut() {
+                        let hit = if gname.is_empty() {
+                            c.bundle.identity_id == sid && c.group_name.is_none()
+                        } else {
+                            c.group_name.as_deref() == Some(gname.as_str())
+                        };
+                        if hit {
+                            c.disappear_secs = secs;
+                            c.disappear_from = from;
                         }
                     }
                     save_contacts(list);
@@ -1662,6 +1915,17 @@ fn handle_incoming(
                 return;
             }
         }
+        let sent_ts = parsed.as_ref()
+            .and_then(|v| v.get("sent_ts"))
+            .and_then(|t| t.as_f64())
+            .filter(|t| *t > 0.0)
+            .map(|t| t.min(now_ms()))
+            .unwrap_or_else(now_ms);
+        let msg_timer = parsed.as_ref().and_then(|v| {
+            let secs = v.get("timer_secs")?.as_u64()?;
+            let from = v.get("timer_from").and_then(|t| t.as_f64()).unwrap_or(0.0);
+            Some((secs, from))
+        });
         let (text, group, mid, reply_to) = match &parsed {
             Some(v) if v.get("group").is_some() => (
                 v.get("text").and_then(|t| t.as_str()).unwrap_or_default().to_string(),
@@ -1681,13 +1945,20 @@ fn handle_incoming(
             let members: Vec<PublicBundle> = group.get("members")
                 .and_then(|m| serde_json::from_value(m.clone()).ok()).unwrap_or_default();
             let display = format!("{}: {}", sender.display_name, text);
+            if let Some((secs, from)) = msg_timer {
+                if message_expired(sent_ts, from, secs, now_ms()) {
+                    return;
+                }
+            }
+            let group_open = chat_is_open(&sender.identity_id, Some(&gname));
             set_contacts.update(|list| {
                 if let Some(c) = list.iter_mut().find(|c| c.group_name.as_deref() == Some(&gname)) {
-                    c.messages.push(ChatMsg { text: display, mine: false, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() });
-                    c.unread += 1;
+                    if let Some((secs, from)) = msg_timer { c.disappear_secs = secs; c.disappear_from = from; }
+                    c.messages.push(ChatMsg { text: display, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false });
+                    if !group_open { c.unread += 1; }
                 } else {
                     list.push(Contact {
-                        bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new() }],
+                        bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false }],
                         unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0,
                     });
                 }
@@ -1696,11 +1967,20 @@ fn handle_incoming(
             notify(&sender.display_name, &text);
             return;
         }
-        notify(&sender.display_name, &text);
+        if let Some((secs, from)) = msg_timer {
+            if message_expired(sent_ts, from, secs, now_ms()) {
+                return;
+            }
+        }
+        let open_now = chat_is_open(&sender.identity_id, None);
+        if !open_now {
+            notify(&sender.display_name, &text);
+        }
         if !mid.is_empty() {
             let identity = identity.clone();
             let sender_bundle = sender.clone();
-            let receipt = serde_json::json!({"receipt": {"mid": mid, "kind": "delivered"}}).to_string();
+            let kind = if open_now { "seen" } else { "delivered" };
+            let receipt = serde_json::json!({"receipt": {"mid": mid, "kind": kind}}).to_string();
             spawn_local(async move { send_one(&identity, &sender_bundle, &receipt).await; });
         }
         set_contacts.update(|list| {
@@ -1711,18 +1991,21 @@ fn handle_incoming(
                 .iter_mut()
                 .find(|c| c.bundle.identity_id == sender.identity_id)
             {
-                c.messages.push(ChatMsg { text, mine: false, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() });
-                c.unread += 1;
+                if let Some((secs, from)) = msg_timer { c.disappear_secs = secs; c.disappear_from = from; }
+                c.messages.push(ChatMsg { text, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: false, failed: false });
+                if !open_now { c.unread += 1; }
             } else {
                 list.push(Contact {
                     bundle: sender,
-                    messages: vec![ChatMsg { text, mine: false, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone() }],
+                    messages: vec![ChatMsg { text, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: false, failed: false }],
                     unread: 1,
                     group_name: None,
                     members: vec![],
                     note_to_self: false,
                     blocked: false,
-                    disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0,
+                    disappear_secs: msg_timer.map(|(secs, _)| secs).unwrap_or_else(default_disappear),
+                    avatar: String::new(), name_override: String::new(),
+                    disappear_from: msg_timer.map(|(_, from)| from).unwrap_or(0.0),
                 });
             }
             save_contacts(list);

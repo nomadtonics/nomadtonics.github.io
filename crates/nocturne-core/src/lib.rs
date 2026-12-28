@@ -631,6 +631,17 @@ pub fn decrypt_with_prekey(
 
 // ---------------------------------------------------------------- tests
 
+
+/// Disappearing-message expiry predicate, shared by the UI sweep,
+/// load-time filter and history restore so they can never drift.
+/// Prospective only: messages sent before the timer was set
+/// (`ts < timer_set_at_ms`) never expire under that timer.
+pub fn message_expired(ts_ms: f64, timer_set_at_ms: f64, timer_secs: u64, now_ms: f64) -> bool {
+    timer_secs > 0
+        && ts_ms >= timer_set_at_ms
+        && ts_ms + (timer_secs as f64) * 1000.0 <= now_ms
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -699,5 +710,19 @@ mod tests {
             public.verify(&bob.public_bundle()).unwrap_err(),
             Error::InvalidSignature
         );
+    }
+
+    #[test]
+    fn disappearing_expiry() {
+        let set_at = 1_000_000.0;
+        // Sent after timer set, 5-min timer: alive at 4:59, gone at 5:00.
+        assert!(!message_expired(set_at + 1000.0, set_at, 300, set_at + 1000.0 + 299_000.0));
+        assert!(message_expired(set_at + 1000.0, set_at, 300, set_at + 1000.0 + 300_000.0));
+        // Sent before timer was set: prospective only, never expires.
+        assert!(!message_expired(set_at - 1000.0, set_at, 300, set_at + 10_000_000.0));
+        // Timer off: never expires.
+        assert!(!message_expired(set_at + 1000.0, set_at, 0, set_at + 10_000_000.0));
+        // Default timer (set_at = 0): expires from send time.
+        assert!(message_expired(5000.0, 0.0, 300, 305_000.0));
     }
 }
