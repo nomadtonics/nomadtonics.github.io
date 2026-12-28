@@ -239,3 +239,24 @@ input,button{height:44px}
 @media(min-width:900px){
   .app .tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{margin-bottom:10px}
 }
+/* Muse-app-like pill proportions (28 Dec, Popeye): floating capsule with
+   clear space above the bezel/home indicator, larger like Muse's pill.
+   Standalone full-screen fix above stays — no dead space / black band. */
+.app.ios .tabbar,.app:not(.ios) .tabbar{
+  width:min(272px,calc(100% - 48px));
+  margin-bottom:calc(14px + env(safe-area-inset-bottom));
+  padding:6px;
+  box-shadow:0 8px 24px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.18);
+}
+.app.theme-light .tabbar{box-shadow:0 8px 24px rgba(23,26,46,.18),inset 0 1px 0 rgba(255,255,255,.35)}
+.app .tabbar .tab{min-height:54px;height:54px}
+.app .tabbar .tabicon svg{width:26px;height:26px}
+/* taller pill + larger gap: content clears it on sibling screens */
+.chatlist{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+.screen.scroll{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+@media(min-width:900px){
+  .app .tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{
+    left:50px;width:260px;max-width:260px;margin-bottom:14px;
+  }
+  .chatlist,.screen.scroll{padding-bottom:96px}
+}
