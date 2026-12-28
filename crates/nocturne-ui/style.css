@@ -412,3 +412,21 @@ button,.contact,.option-row,.tab,.msg-row{touch-action:manipulation}
     height:var(--app-h,100dvh);
   }
 }
+
+/* v7 (28 Dec 2026): Popeye asked for a few px more bottom space
+   ("if we have 10px now make it 14px not too much") — +4px on
+   standalone pill margin (~13->~17px) and composer bottom
+   padding (~9->~13px); scroll clearance +4px to match.
+   Safari/desktop already >= these values, unchanged. */
+@media (max-width:899px){
+  html.is-standalone .app.ios .tabbar,html.is-standalone .app:not(.ios) .tabbar{
+    margin-bottom:calc(10px + env(safe-area-inset-bottom)*0.2);
+  }
+  html.is-standalone .chatlist,html.is-standalone .screen.scroll{padding-bottom:calc(88px + env(safe-area-inset-bottom)*0.2)}
+  html.is-standalone #composer{padding-bottom:calc(8px + env(safe-area-inset-bottom)*0.15)}
+}
+@media (display-mode:standalone) and (max-width:899px){
+  .app.ios .tabbar,.app:not(.ios) .tabbar{margin-bottom:calc(10px + env(safe-area-inset-bottom)*0.2)}
+  .chatlist,.screen.scroll{padding-bottom:calc(88px + env(safe-area-inset-bottom)*0.2)}
+  #composer{padding-bottom:calc(8px + env(safe-area-inset-bottom)*0.15)}
+}
