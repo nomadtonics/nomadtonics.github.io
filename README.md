@@ -10,6 +10,11 @@ Privacy-first, post-quantum messaging. Pure Rust. No phone, no email, no account
   encryption (one system for 1:1 and 1:many). 7 tests.
 - `crates/nocturne-relay` — **Axum** ciphertext-only relay: bundles, prekeys,
   envelope queue, WebSocket live delivery, short invite codes. Serves the app.
+  Relay state (bundles, prekeys, queued envelopes, invites, encrypted history
+  backup, push subscriptions) persists in Postgres when `DATABASE_URL` is set
+  (single-row `nocturne_relay_state` table), so it survives host spin-down and
+  redeploys; without it, a local JSON file is used for development. Check
+  `/health` for `persistence` and `database_write_ok`.
 - `crates/nocturne-ui` — **Leptos** reactive UI compiled to WebAssembly.
   Responsive: full-screen mobile flow, desktop split (app in left column,
   chat on the right), OS-style bottom bar (iOS/Android/desktop).
@@ -24,7 +29,7 @@ clear, block, delete), notifications, light/dark theme, settings/about/help.
 
 ## Honest limits
 Prototype, unaudited — not for real secrets yet. Classical Ed25519 signatures
-(ML-DSA roadmap), relay state is best-effort on free hosting, identity lives
+(ML-DSA roadmap), relay state needs `DATABASE_URL` set to survive free-hosting spin-down (free Postgres tiers may expire — e.g. Render's free database expires after 30 days), identity lives
 on-device (recovery key is the way back in).
 
 See `docs/ENCRYPTION.md` for the encryption design.

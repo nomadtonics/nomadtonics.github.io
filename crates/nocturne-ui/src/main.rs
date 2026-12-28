@@ -916,14 +916,15 @@ fn App() -> impl IntoView {
                             .map(|qr| qr.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).build())
                             .unwrap_or_default();
                         view! {
-                            <div>
-                                <div class="mono" style="font-size:24px;text-align:center;margin:14px 0">{code}</div>
-                                <div style="background:#fff;border-radius:16px;padding:14px;width:248px;margin:0 auto" inner_html=svg></div>
-                                <p class="sub" style="text-align:center">"Friend scans this with their camera — it opens Nocturne with your invite ready."</p>
+                            <div class="invite-wrap">
+                                <div class="mono invite-code">{code}</div>
+                                <div class="invite-qr" inner_html=svg></div>
+                                <p class="sub invite-caption">"Friend scans this with their camera — it opens Nocturne with your invite ready."</p>
                             </div>
                         }
                     })}
-                    <button style="width:100%" on:click={
+                    <div class="invite-actions">
+                    <button on:click={
                         let my_id = my_id.clone();
                         move |_| {
                             let my_id = my_id.clone();
@@ -939,11 +940,36 @@ fn App() -> impl IntoView {
                             });
                         }
                     }>"Generate new invite code"</button>
-                    <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| {
+                    <button on:click=move |_| {
                         let code = fresh_invite.get_untracked();
+                        if code.is_empty() {
+                            set_notice.set("Generate a code first, then send it.".into());
+                            return;
+                        }
+                        let url = format!("https://nocturne-hv4p.onrender.com/?invite={code}");
+                        let text = format!("Join me on Nocturne — private, post-quantum encrypted messaging. Your one-time invite code: {code}");
+                        // Web Share where available (iOS/Android share
+                        // sheet); otherwise fall back to copying the
+                        // invite link, same as the copy option below.
+                        let shared = js_sys::eval(&format!(
+                            "(function(){{if(navigator.share){{navigator.share({{title:'Nocturne invite',text:{text:?},url:{url:?}}}).catch(function(){{}});return true;}}if(navigator.clipboard){{navigator.clipboard.writeText({url:?});}}return false;}})()"
+                        )).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+                        if shared {
+                            set_notice.set("Choose where to send your invite…".into());
+                        } else {
+                            set_notice.set("Sharing is not available here — invite link copied ✓".into());
+                        }
+                    }>"📤 Send invite"</button>
+                    <button class="ghost" on:click=move |_| {
+                        let code = fresh_invite.get_untracked();
+                        if code.is_empty() {
+                            set_notice.set("Generate a code first, then copy it.".into());
+                            return;
+                        }
                         let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({code:?})"));
                         set_notice.set("Invite code copied ✓".into());
                     }>"📋 Copy invite code"</button>
+                    </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "profile">
