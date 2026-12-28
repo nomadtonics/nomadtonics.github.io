@@ -16,8 +16,12 @@
 <script>
 // Pre-paint theme: no dark flash for light-theme users.
 try{var __t=localStorage.getItem('nocturne.rust.theme');if(__t==='light'){document.documentElement.style.background='#f4f5fb';document.documentElement.style.colorScheme='light';var __m=document.querySelector('meta[name="theme-color"]');if(__m)__m.setAttribute('content','#f4f5fb');}}catch(_){}
-// Keyboard-aware height: visualViewport shrinks when iOS keyboard opens.
-(function(){function setH(){try{var h=window.visualViewport?window.visualViewport.height:window.innerHeight;document.documentElement.style.setProperty('--app-h',h+'px');}catch(_){}}setH();if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}window.addEventListener('orientationchange',function(){setTimeout(setH,300);});})();
+// Keyboard-aware viewport (v4 regression fix): on iOS standalone the
+// keyboard shrinks visualViewport AND pans it (offsetTop > 0). Setting
+// only the height left .app anchored to the layout viewport, so iOS
+// panned the composer to the top of the visible area. Track both
+// height and offsetTop; CSS pins .app to the visual viewport.
+(function(){function setH(){try{var vv=window.visualViewport;var h=vv?vv.height:window.innerHeight;var y=vv?Math.max(0,vv.offsetTop||0):0;var st=document.documentElement.style;st.setProperty('--app-h',h+'px');st.setProperty('--app-y',y+'px');}catch(_){}}setH();if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}window.addEventListener('orientationchange',function(){setTimeout(setH,300);});document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){e.target.setAttribute('autocorrect','on');e.target.setAttribute('autocomplete','off');}setTimeout(setH,50);setTimeout(setH,350);});document.addEventListener('focusout',function(){setTimeout(setH,50);});})();
 window.__nocturneToast=function(msg){try{var d=document.createElement('div');d.className='notice-toast';d.textContent=msg;document.body.appendChild(d);setTimeout(function(){d.remove();},4000);}catch(_){}};
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){var b=document.querySelector('.msg-menu-backdrop')||document.querySelector('.sheet-backdrop');if(b)b.click();}});
 window.__nocturnePrompt=null;
@@ -32,15 +36,11 @@ if('serviceWorker' in navigator){
     document.addEventListener('visibilitychange',function(){if(!document.hidden)reg.update().catch(function(){});});
     window.addEventListener('focus',function(){reg.update().catch(function(){});});
   }).catch(function(){});
-  var refreshing=false;
-  var hadController=!!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange',function(){
-    // A new worker took over: reload once so the new app code runs.
-    // First-ever install also fires this; that one must not reload.
-    if(!hadController){hadController=true;return;}
-    if(refreshing)return;
-    refreshing=true;location.reload();
-  });
+  // v4: NO auto-reload on controllerchange. Reloading mid-session
+  // showed the splash screen during ordinary navigation (swipe-back)
+  // on iOS standalone. The worker is network-first for the shell, so
+  // a new deploy is picked up on the next cold open without ever
+  // interrupting the current session.
   navigator.serviceWorker.addEventListener('message',function(e){
     var d=e.data||{};
     if(d.type==='nocturne-open-chat'){

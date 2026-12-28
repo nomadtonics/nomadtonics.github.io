@@ -983,7 +983,11 @@ fn App() -> impl IntoView {
     // Browser/Android back + profile first-entry scroll fix.
     {
         spawn_local(async move {
-            let _ = js_sys::eval("try{history.pushState({nocturne:1},'');window.addEventListener('popstate',function(){try{localStorage.setItem('nocturne.back',String(Date.now()));history.pushState({nocturne:1},'');}catch(_){}});}catch(_){}");
+            // History trap ONLY outside standalone: on iOS home-screen PWA the
+            // edge swipe is a browser history gesture and the trap made it
+            // reload the document (splash screen) instead of in-app back.
+            // Standalone uses the in-app swipe handlers only.
+            let _ = js_sys::eval("try{var standalone=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;if(!standalone){history.pushState({nocturne:1},'');window.addEventListener('popstate',function(){try{localStorage.setItem('nocturne.back',String(Date.now()));history.pushState({nocturne:1},'');}catch(_){}});}}catch(_){}");
             let mut last_back = get("nocturne.back").unwrap_or_default();
             loop {
                 sleep_ms(350).await;
@@ -1232,7 +1236,7 @@ fn App() -> impl IntoView {
                     <div class="notice-toast">{notice.get()}</div>
                 })}
                 <div id="composer" class:hidden=move || contacts.get().is_empty()>
-                    <textarea id="composer-input" rows="1" placeholder="Message…" enterkeyhint="send"
+                    <textarea id="composer-input" rows="1" placeholder="Message…" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="true" name="nocturne-message"
                         prop:value=draft
                         on:input=move |ev| {
                             set_draft.set(event_target_value(&ev));

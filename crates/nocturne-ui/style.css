@@ -319,3 +319,31 @@ button,.contact,.option-row,.tab,.msg-row{touch-action:manipulation}
 .avatar-pick{flex:none}
 .avatar-pick.on{box-shadow:inset 0 0 0 2px var(--accent)}
 .chatlist{overscroll-behavior:contain}
+
+/* ============================================================
+   v4 regression fixes (28 Dec 2026, Popeye iPhone screenshots)
+   1. Composer at top with keyboard open: .app is pinned to the
+      VISUAL viewport (height --app-h + translateY --app-y from
+      visualViewport.offsetTop), body scroll locked so iOS cannot
+      pan the layout viewport under the keyboard.
+   2. Pill gap standalone reduced to ~13px total above physical
+      bottom (6px + 0.2*safe-area; safe-area=34px Face ID).
+      Pill size 272x~66 unchanged. Safari/desktop unchanged.
+   ============================================================ */
+@media (max-width:899px){
+  html,body{position:fixed;inset:0;overflow:hidden;height:100%}
+  .app{position:fixed;top:0;left:0;right:0;bottom:auto;
+    height:var(--app-h,100dvh);
+    transform:translateY(var(--app-y,0px));}
+}
+@media (min-width:900px){
+  .app{position:relative;transform:none;height:100dvh}
+}
+@media (display-mode:standalone) and (max-width:899px){
+  .app.ios .tabbar,.app:not(.ios) .tabbar{
+    margin-bottom:calc(6px + env(safe-area-inset-bottom)*0.2);
+    box-shadow:0 4px 14px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.18);
+  }
+  .chatlist,.screen.scroll{padding-bottom:calc(84px + env(safe-area-inset-bottom)*0.2)}
+  #composer{padding-bottom:calc(4px + env(safe-area-inset-bottom)*0.15)}
+}
