@@ -61,6 +61,41 @@ fn fmt_time(ts: f64) -> String {
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
 
+/// Random-looking default avatar, generated locally as an SVG data
+/// URI. Deterministic from the identity id, so the same person gets
+/// the same default on every device and in every contact's list —
+/// no external service, nothing to sync. Uploaded photos (data:)
+/// always win; preset emoji avatars were removed 28 Dec 2026.
+fn default_avatar(seed: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in seed.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    let hue = h % 360;
+    let hue2 = (hue + 60 + (h >> 9) % 120) % 360;
+    let mx = 58 + (h >> 17) % 30; // moon x
+    let my = 34 + (h >> 23) % 26; // moon y
+    let mut stars = String::new();
+    let mut s = h;
+    for _ in 0..14 {
+        s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+        let x = s % 100;
+        let y = (s >> 8) % 100;
+        let r = 1 + (s >> 16) % 2;
+        stars.push_str(&format!("<circle cx='{x}' cy='{y}' r='{r}' fill='white' opacity='.8'/>"));
+    }
+    let svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>\
+         <defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>\
+         <stop offset='0' stop-color='hsl({hue},65%,32%)'/>\
+         <stop offset='1' stop-color='hsl({hue2},70%,18%)'/></linearGradient></defs>\
+         <rect width='100' height='100' fill='url(#g)'/>{stars}\
+         <path d='M{mx} {my} a16 16 0 1 0 12 26 a13 13 0 1 1 -12 -26z' fill='#f5d97e'/></svg>"
+    );
+    format!("data:image/svg+xml;utf8,{}", svg.replace('#', "%23").replace(' ', "%20"))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Contact {
     bundle: PublicBundle,
@@ -119,9 +154,21 @@ fn save_prekeys(map: &HashMap<String, String>) {
 }
 
 fn load_contacts() -> Vec<Contact> {
-    get("nocturne.rust.contacts")
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+    // Parse failure must never read as "no contacts": the next save
+    // would overwrite storage with an empty list (data loss). Fall
+    // back to the backup copy written by save_contacts.
+    if let Some(raw) = get("nocturne.rust.contacts") {
+        if let Ok(list) = serde_json::from_str::<Vec<Contact>>(&raw) {
+            return list;
+        }
+        // Corrupt/unparseable main copy: recover from backup.
+        if let Some(list) = get("nocturne.rust.contacts.bak")
+            .and_then(|raw| serde_json::from_str::<Vec<Contact>>(&raw).ok())
+        {
+            return list;
+        }
+    }
+    Vec::new()
 }
 fn timer_label(secs: u64) -> &'static str {
     match secs { 300 => "5 min", 3600 => "1 hour", 86400 => "1 day", 604800 => "1 week", _ => "off" }
@@ -132,8 +179,23 @@ fn default_disappear() -> u64 {
 }
 
 fn save_contacts(list: &[Contact]) {
+    // Guard: never let an empty list silently wipe stored contacts
+    // (e.g. after a parse failure). Explicit clear-all uses
+    // save_contacts_force. Non-empty saves refresh the backup.
+    if list.is_empty() {
+        if let Some(existing) = get("nocturne.rust.contacts")
+            .and_then(|raw| serde_json::from_str::<Vec<Contact>>(&raw).ok())
+        {
+            if !existing.is_empty() { return; }
+        }
+    }
+    save_contacts_force(list);
+}
+fn save_contacts_force(list: &[Contact]) {
     if let Ok(raw) = serde_json::to_string(list) {
         set("nocturne.rust.contacts", &raw);
+        if !list.is_empty() { set("nocturne.rust.contacts.bak", &raw); }
+        else if let Some(st) = storage() { let _ = st.remove_item("nocturne.rust.contacts.bak"); }
     }
 }
 
@@ -465,7 +527,7 @@ fn App() -> impl IntoView {
     }
     let (status, set_status) = signal("connecting…".to_string());
     let (notice, set_notice) = signal(String::new());
-    let (avatar, set_avatar) = signal(get("nocturne.rust.avatar").unwrap_or_else(|| "🌙".into()));
+    let (avatar, set_avatar) = signal(get("nocturne.rust.avatar").filter(|a| a.starts_with("data:")).unwrap_or_default());
     let (short_invite, set_short_invite) = signal("…".to_string());
     let (show_recovery, set_show_recovery) = signal(false);
     let (recovery_in, set_recovery_in) = signal(String::new());
@@ -980,6 +1042,15 @@ fn App() -> impl IntoView {
             });
         }
     });
+    // Profile/subpage top spacing: retained scrollTop from the main
+    // profile list left subpage titles ~240px down with empty space
+    // above, and first entry after reload landed inconsistently.
+    // Every profile page/tab change starts at the top.
+    Effect::new(move |_| {
+        let _page = profile_page.get();
+        let _tab = tab.get();
+        let _ = js_sys::eval("[0,60].forEach(t=>setTimeout(()=>{var e=document.getElementById('profile-scroll');if(e)e.scrollTop=0;},t))");
+    });
     // Browser/Android back + profile first-entry scroll fix.
     {
         spawn_local(async move {
@@ -1062,7 +1133,10 @@ fn App() -> impl IntoView {
                                     else { name.chars().next().unwrap_or('?').to_string() };
                                 let unread = contact.unread;
                                 let last_ts = contact.messages.last().map(|m| fmt_time(m.ts)).unwrap_or_default();
-                                let contact_avatar = contact.avatar.clone();
+                                let contact_avatar = if contact.avatar.starts_with("data:") { contact.avatar.clone() }
+                                    else if contact.note_to_self { default_avatar(&format!("self-{}", contact.bundle.identity_id)) }
+                                    else if let Some(g) = &contact.group_name { default_avatar(&format!("group-{g}")) }
+                                    else { default_avatar(&contact.bundle.identity_id) };
                                 view! {
                                     <div class="contact"
                                         on:pointerdown=move |ev| set_row_touch.set((ev.client_x() as f64, ev.client_y() as f64))
@@ -1105,11 +1179,7 @@ fn App() -> impl IntoView {
                                             }
                                         }
                                     }}>
-                                        {if contact_avatar.starts_with("data:") {
-                                            view! { <div class="avatar"><img src=contact_avatar.clone() alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%"/></div> }.into_any()
-                                        } else {
-                                            view! { <div class="avatar">{icon}</div> }.into_any()
-                                        }}
+                                        <div class="avatar"><img src=contact_avatar.clone() alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%"/></div>
                                         <div style="min-width:0;flex:1"><b>{name}</b><div class="sub">{last}</div></div>
                                         <div class="row-meta"><span class="row-time">{last_ts}</span>
                                         {(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}</div>
@@ -1272,12 +1342,12 @@ fn App() -> impl IntoView {
                 }>
                 <div class="card profile-head" class:hidden=move || profile_page.get() != "main">
                     <label class="profile-photo" title="Change photo">
-                        {move || {
+                        {{
+                            let my_id_av = my_id.clone();
+                            move || {
                             let a = avatar.get();
-                            if a.starts_with("data:") {
-                                view! { <img src=a alt="Profile photo" /> }.into_any()
-                            } else {
-                                view! { <span>{a}</span> }.into_any()
+                            let src = if a.starts_with("data:") { a } else { default_avatar(&my_id_av) };
+                            view! { <img src=src alt="Profile photo" /> }.into_any()
                             }
                         }}
                         <span class="photo-badge">"📷"</span>
@@ -1387,16 +1457,15 @@ fn App() -> impl IntoView {
                         <input prop:value=name_in on:input=move |ev| set_name_in.set(event_target_value(&ev)) />
                         <button on:click=save_name>"Save"</button>
                     </div>
-                    <label class="sub">"Avatar"</label>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap">
-                        {["🌙","🦉","🐺","🦊","🐯","🚀","🎧","⚡","🌊","🔥"].iter().map(|e| {
-                            let e = e.to_string();
-                            let e2 = e.clone(); view! { <button class="ghost avatar-pick" class:on=move || avatar.get() == e2 style="font-size:20px" on:click=move |_| {
-                                set("nocturne.rust.avatar", &e);
-                                set_avatar.set(e.clone());
-                            }>{e.clone()}</button> }
-                        }).collect_view()}
-                    </div>
+                    <label class="sub">"Profile photo"</label>
+                    <p class="sub" style="white-space:normal">"Tap your photo on the Profile screen to add your own image. Until then, Nocturne gives you a generated default."</p>
+                    {move || avatar.get().starts_with("data:").then(|| view! {
+                        <button class="ghost" on:click=move |_| {
+                            set("nocturne.rust.avatar", "");
+                            set_avatar.set(String::new());
+                            set_notice.set("Photo removed — back to your generated default.".into());
+                        }>"Remove photo"</button>
+                    })}
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "recovery">
@@ -1455,7 +1524,7 @@ fn App() -> impl IntoView {
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap">
                         <button class="ghost danger" on:click=move |_| {
-                            set_contacts.set(vec![]); save_contacts(&[]);
+                            set_contacts.set(vec![]); save_contacts_force(&[]);
                             set_notice.set("All chats cleared.".into());
                         }>"Clear all chats"</button>
                         <button class="ghost danger" on:click=move |_| {
@@ -1463,6 +1532,7 @@ fn App() -> impl IntoView {
                                 let _ = s.remove_item("nocturne.rust.identity");
                                 let _ = s.remove_item("nocturne.rust.prekeys");
                                 let _ = s.remove_item("nocturne.rust.contacts");
+                                let _ = s.remove_item("nocturne.rust.contacts.bak");
                             }
                             if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
                         }>"Reset identity"</button>
@@ -1872,7 +1942,7 @@ fn handle_incoming(
                 set_contacts.update(|list| {
                     for c in list.iter_mut() {
                         if c.bundle.identity_id == sid && c.group_name.is_none() {
-                            if !av.is_empty() { c.avatar = av.clone(); }
+                            c.avatar = av.clone();
                             if !new_name.is_empty() { c.name_override = new_name.clone(); }
                             if let Some(secs) = t_secs {
                                 c.disappear_secs = secs;

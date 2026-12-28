@@ -21,7 +21,14 @@ try{var __t=localStorage.getItem('nocturne.rust.theme');if(__t==='light'){docume
 // only the height left .app anchored to the layout viewport, so iOS
 // panned the composer to the top of the visible area. Track both
 // height and offsetTop; CSS pins .app to the visual viewport.
-(function(){function setH(){try{var vv=window.visualViewport;var h=vv?vv.height:window.innerHeight;var y=vv?Math.max(0,vv.offsetTop||0):0;var st=document.documentElement.style;st.setProperty('--app-h',h+'px');st.setProperty('--app-y',y+'px');}catch(_){}}setH();if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}window.addEventListener('orientationchange',function(){setTimeout(setH,300);});document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){e.target.setAttribute('autocorrect','on');e.target.setAttribute('autocomplete','off');}setTimeout(setH,50);setTimeout(setH,350);});document.addEventListener('focusout',function(){setTimeout(setH,50);});})();
+// v5 pill-gap root cause: iOS standalone (black-translucent +
+// viewport-fit=cover) reports visualViewport/dvh height excluding
+// the 59px top safe area (852-59=793 on iPhone 15), so .app ended
+// 59px above the physical bottom and the pill floated ~72px up.
+// Standalone + keyboard closed: --app-h:100vh (true full screen),
+// --app-y:0. Keyboard open: exact v4 pixel visualViewport values,
+// so the composer fix Popeye confirmed does not regress.
+(function(){var standalone=false;try{standalone=(window.navigator&&window.navigator.standalone===true)||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches);if(standalone)document.documentElement.classList.add('is-standalone');}catch(_){}function setH(){try{var vv=window.visualViewport;var st=document.documentElement.style;var kbOpen=!!(vv&&vv.height<window.innerHeight*0.85);if(standalone&&!kbOpen){st.setProperty('--app-h','100vh');st.setProperty('--app-y','0px');return;}var h=vv?vv.height:window.innerHeight;var y=vv?Math.max(0,vv.offsetTop||0):0;st.setProperty('--app-h',h+'px');st.setProperty('--app-y',y+'px');}catch(_){}}setH();if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}window.addEventListener('orientationchange',function(){setTimeout(setH,300);});document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){e.target.setAttribute('autocorrect','on');e.target.setAttribute('autocomplete','off');}setTimeout(setH,50);setTimeout(setH,350);});document.addEventListener('focusout',function(){setTimeout(setH,50);});})();
 window.__nocturneToast=function(msg){try{var d=document.createElement('div');d.className='notice-toast';d.textContent=msg;document.body.appendChild(d);setTimeout(function(){d.remove();},4000);}catch(_){}};
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){var b=document.querySelector('.msg-menu-backdrop')||document.querySelector('.sheet-backdrop');if(b)b.click();}});
 window.__nocturnePrompt=null;

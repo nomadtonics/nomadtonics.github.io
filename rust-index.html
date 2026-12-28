@@ -21,7 +21,14 @@ try{var __t=localStorage.getItem('nocturne.rust.theme');if(__t==='light'){docume
 // only the height left .app anchored to the layout viewport, so iOS
 // panned the composer to the top of the visible area. Track both
 // height and offsetTop; CSS pins .app to the visual viewport.
-(function(){function setH(){try{var vv=window.visualViewport;var h=vv?vv.height:window.innerHeight;var y=vv?Math.max(0,vv.offsetTop||0):0;var st=document.documentElement.style;st.setProperty('--app-h',h+'px');st.setProperty('--app-y',y+'px');}catch(_){}}setH();if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}window.addEventListener('orientationchange',function(){setTimeout(setH,300);});document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){e.target.setAttribute('autocorrect','on');e.target.setAttribute('autocomplete','off');}setTimeout(setH,50);setTimeout(setH,350);});document.addEventListener('focusout',function(){setTimeout(setH,50);});})();
+// v5 pill-gap root cause: iOS standalone (black-translucent +
+// viewport-fit=cover) reports visualViewport/dvh height excluding
+// the 59px top safe area (852-59=793 on iPhone 15), so .app ended
+// 59px above the physical bottom and the pill floated ~72px up.
+// Standalone + keyboard closed: --app-h:100vh (true full screen),
+// --app-y:0. Keyboard open: exact v4 pixel visualViewport values,
+// so the composer fix Popeye confirmed does not regress.
+(function(){var standalone=false;try{standalone=(window.navigator&&window.navigator.standalone===true)||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches);if(standalone)document.documentElement.classList.add('is-standalone');}catch(_){}function setH(){try{var vv=window.visualViewport;var st=document.documentElement.style;var kbOpen=!!(vv&&vv.height<window.innerHeight*0.85);if(standalone&&!kbOpen){st.setProperty('--app-h','100vh');st.setProperty('--app-y','0px');return;}var h=vv?vv.height:window.innerHeight;var y=vv?Math.max(0,vv.offsetTop||0):0;st.setProperty('--app-h',h+'px');st.setProperty('--app-y',y+'px');}catch(_){}}setH();if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}window.addEventListener('orientationchange',function(){setTimeout(setH,300);});document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){e.target.setAttribute('autocorrect','on');e.target.setAttribute('autocomplete','off');}setTimeout(setH,50);setTimeout(setH,350);});document.addEventListener('focusout',function(){setTimeout(setH,50);});})();
 window.__nocturneToast=function(msg){try{var d=document.createElement('div');d.className='notice-toast';d.textContent=msg;document.body.appendChild(d);setTimeout(function(){d.remove();},4000);}catch(_){}};
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){var b=document.querySelector('.msg-menu-backdrop')||document.querySelector('.sheet-backdrop');if(b)b.click();}});
 window.__nocturnePrompt=null;
@@ -59,8 +66,8 @@ if('serviceWorker' in navigator){
 </script>
 
 <script type="module">
-import init, * as bindings from '/rust/nocturne-ui-b2788c5e9aa18d7e.js';
-const wasm = await init({ module_or_path: '/rust/nocturne-ui-b2788c5e9aa18d7e_bg.wasm' });
+import init, * as bindings from '/rust/nocturne-ui-85962c55b1b21483.js';
+const wasm = await init({ module_or_path: '/rust/nocturne-ui-85962c55b1b21483_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -69,7 +76,7 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
-<link rel="stylesheet" href="/rust/style-a2531363489a6a42.css"/>
-<link rel="modulepreload" href="/rust/nocturne-ui-b2788c5e9aa18d7e.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-b2788c5e9aa18d7e_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
+<link rel="stylesheet" href="/rust/style-281c89e8c07e14fd.css"/>
+<link rel="modulepreload" href="/rust/nocturne-ui-85962c55b1b21483.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-85962c55b1b21483_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
 <body><div id="splash" style="position:fixed;inset:0;display:grid;place-items:center;background:#0a0d1c;color:#eceefc;font-family:system-ui"><div style="text-align:center"><div style="font-size:64px">🌙</div><p>Nocturne</p><p style="color:#9aa3c7;font-size:13px">post-quantum encrypted…</p></div></div></body>
 </html>

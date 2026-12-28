@@ -347,3 +347,34 @@ button,.contact,.option-row,.tab,.msg-row{touch-action:manipulation}
   .chatlist,.screen.scroll{padding-bottom:calc(84px + env(safe-area-inset-bottom)*0.2)}
   #composer{padding-bottom:calc(4px + env(safe-area-inset-bottom)*0.15)}
 }
+
+/* ============================================================
+   v5 standalone pill-gap root-cause fix (28 Dec 2026)
+   iOS standalone visualViewport/dvh excludes the 59px top safe
+   area, so .app (height var(--app-h)) ended 59px above the
+   physical bottom; pill margin ~13px inside .app meant ~72px
+   true gap. JS now sets --app-h:100vh standalone+keyboard-closed
+   (html.is-standalone) and pixel visualViewport values only
+   while the keyboard is open (v4 composer behaviour preserved).
+   Pill size 272x~66 unchanged; gap calc(6px + 0.2*safe-area)
+   ~13px above the PHYSICAL bottom now that .app reaches it.
+   ============================================================ */
+@media (max-width:899px){
+  html.is-standalone,html.is-standalone body{height:100vh}
+  html.is-standalone .app{height:var(--app-h,100vh)}
+  html.is-standalone .app.ios .tabbar,html.is-standalone .app:not(.ios) .tabbar{
+    margin-bottom:calc(6px + env(safe-area-inset-bottom)*0.2);
+    box-shadow:0 4px 14px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.18);
+  }
+  html.is-standalone .chatlist,html.is-standalone .screen.scroll{padding-bottom:calc(84px + env(safe-area-inset-bottom)*0.2)}
+  html.is-standalone #composer{padding-bottom:calc(4px + env(safe-area-inset-bottom)*0.15)}
+  html.is-standalone .sheet{padding-bottom:calc(14px + env(safe-area-inset-bottom)*0.5)}
+}
+
+/* v5b: settings subpage top spacing consistency (28 Dec 2026).
+   Subpages share the profile scroll container; retained scroll
+   offset + flex layout left titles far down. Content always
+   starts at the top, same inset as main Profile. */
+.screen.scroll{justify-content:flex-start}
+.settings-page{margin-top:0;padding-top:6px}
+.profile-head{margin-top:0}
