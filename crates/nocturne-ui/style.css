@@ -260,3 +260,14 @@ input,button{height:44px}
   }
   .chatlist,.screen.scroll{padding-bottom:96px}
 }
+/* Standalone (home-screen) pill sits a bit lower, Muse-like (28 Dec, Popeye):
+   Safari/browser keeps calc(14px + safe-area) above its toolbar (~48px);
+   standalone has no toolbar, so same lift left a big empty stretch.
+   Standalone gap: 12px + 0.55*safe-area ≈ 31px on Face ID iPhone —
+   lower than 48px, well above the rejected ~14px. Pill size unchanged. */
+@media (display-mode:standalone) and (max-width:899px){
+  .app.ios .tabbar,.app:not(.ios) .tabbar{
+    margin-bottom:calc(12px + env(safe-area-inset-bottom)*0.55);
+  }
+  .chatlist,.screen.scroll{padding-bottom:calc(84px + env(safe-area-inset-bottom)*0.55)}
+}
