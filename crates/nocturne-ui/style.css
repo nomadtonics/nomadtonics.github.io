@@ -220,3 +220,22 @@ input,button{height:44px}
     left:60px;right:auto;transform:none;width:240px;max-width:240px;margin:0 0 10px;
   }
 }
+/* Pill dead-space + black shadow fix (28 Dec, Popeye screenshot)
+   Root causes: (1) iOS standalone PWA (black-translucent + viewport-fit=cover)
+   reports 100dvh excluding the top safe area, so .app ended ~60px short of the
+   screen bottom, leaving dead space under the pill over the flat html bg.
+   (2) box-shadow 0 14px 40px rgba(0,0,0,.5) painted a dark band below the pill. */
+@media (display-mode:standalone){
+  html,body{height:100%}
+  .app{position:fixed;inset:0;height:auto}
+}
+.app.ios .tabbar,.app:not(.ios) .tabbar{
+  margin-bottom:calc(4px + env(safe-area-inset-bottom)*0.3);
+  box-shadow:0 6px 18px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.18);
+}
+.app.theme-light .tabbar{box-shadow:0 6px 18px rgba(23,26,46,.18),inset 0 1px 0 rgba(255,255,255,.35)}
+/* scrollable screens: last card/row clears the floating pill */
+.screen.scroll{padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+@media(min-width:900px){
+  .app .tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{margin-bottom:10px}
+}
