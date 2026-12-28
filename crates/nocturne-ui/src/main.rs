@@ -1210,7 +1210,7 @@ fn App() -> impl IntoView {
                     <span class="conn">{move || {
                         if status.get().contains("reconnecting") { return "● reconnecting…".to_string(); }
                         let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
-                        if secs > 0 { format!("🔒 PQE · ⏳ {}", timer_label(secs)) } else { "🔒 PQE".to_string() }
+                        if secs > 0 { format!("🔒 · ⏳ {}", timer_label(secs)) } else { "🔒".to_string() }
                     }}</span>
                     <button class="ghost" style="border:0;font-size:20px" on:click=move |_| set_show_options.set(true)>"⋮"</button>
                 </div>
@@ -1219,12 +1219,6 @@ fn App() -> impl IntoView {
                         <h2>"Nocturne"</h2>
                         <p>"Post-quantum encrypted. No phone, no email."<br/>"Select a chat, or tap ＋ to start one."</p></div>
                     })}
-                {move || {
-                    let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
-                    (secs > 0 && !contacts.get().is_empty()).then(|| view! {
-                        <div class="timer-banner">"⏳ Disappearing messages on — messages delete after "{timer_label(secs)}</div>
-                    })
-                }}
                 <div id="msgs" class:hidden=move || contacts.get().is_empty()>
                     {move || contacts.get().get(active.get()).map(|contact| {
                         contact.messages.iter().enumerate().map(|(idx, m)| {

@@ -378,3 +378,37 @@ button,.contact,.option-row,.tab,.msg-row{touch-action:manipulation}
 .screen.scroll{justify-content:flex-start}
 .settings-page{margin-top:0;padding-top:6px}
 .profile-head{margin-top:0}
+
+/* ============================================================
+   v6 (28 Dec 2026, Popeye screenshots): pill/composer GONE in v5.
+   .app{position:fixed;height:100vh} was clipped at the exposed
+   standalone viewport bottom (~793px on iPhone 15); bottom-
+   anchored pill/composer landed below the fold. Fixed elements
+   stop at the safe-area boundary on iOS standalone; a document-
+   flow root at height:100vh reaches the physical bottom.
+   - Standalone + keyboard closed: flow root, height:100vh,
+     pill margin ~13px above physical bottom.
+   - Keyboard open (html.kb-open): exact v4 fixed pinning to
+     visualViewport height/offsetTop (composer fix preserved).
+   - JS self-check latches html.viewport-clipped if pill/composer
+     still lands below the exposed viewport: app height falls
+     back to visualViewport px — larger gap, never gone.
+   Safari/browser and desktop unchanged.
+   ============================================================ */
+@media (max-width:899px){
+  html.is-standalone:not(.kb-open),
+  html.is-standalone:not(.kb-open) body{
+    position:relative;inset:auto;height:100vh;overflow:hidden;
+  }
+  html.is-standalone:not(.kb-open) .app{
+    position:relative;top:auto;left:auto;right:auto;bottom:auto;
+    transform:none;height:100vh;
+  }
+  html.is-standalone.viewport-clipped:not(.kb-open),
+  html.is-standalone.viewport-clipped:not(.kb-open) body{
+    height:var(--app-h,100dvh);
+  }
+  html.is-standalone.viewport-clipped:not(.kb-open) .app{
+    height:var(--app-h,100dvh);
+  }
+}
