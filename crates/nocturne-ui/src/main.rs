@@ -1258,6 +1258,7 @@ fn App() -> impl IntoView {
 
             // ---------- Chat ----------
             <section class="screen chat-screen" class:hidden=move || !in_chat.get()
+                style=move || contacts.get().get(active.get()).map(|c| wallpaper_style(&c.wallpaper)).unwrap_or_default()
                 on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_touch_y.set(ev.client_y() as f64); }
                 on:pointercancel=move |_| set_touch_x.set(-9999.0)
                 on:pointerup=move |ev| {
@@ -1314,8 +1315,7 @@ fn App() -> impl IntoView {
                         <button class="ghost" aria-label="Close search" on:click=move |_| { set_show_chat_search.set(false); set_chat_search.set(String::new()); }>"✕"</button>
                     </div>
                 })}
-                <div id="msgs" class:hidden=move || contacts.get().is_empty()
-                    style=move || contacts.get().get(active.get()).map(|c| wallpaper_style(&c.wallpaper)).unwrap_or_default()>
+                <div id="msgs" class:hidden=move || contacts.get().is_empty()>
                     {move || contacts.get().get(active.get()).map(|contact| {
                         contact.messages.iter().enumerate().map(|(idx, m)| {
                             let quote = preview_text(&m.reply_to);
