@@ -802,3 +802,28 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
   pointer-events:none}
 .chat-screen[style*="gradient"] .composer-edit{color:#f5f5f7}
 .chat-screen[style*="gradient"] .composer-edit.is-empty::before{color:#c6c6d2}
+
+/* v18 (29 Dec 2026): accessory pill everywhere -> every text
+   entry is a contenteditable .edit-field, zero form controls
+   in the DOM on any screen. Same look as the inputs they
+   replaced. */
+.edit-field{width:100%;background:rgba(118,118,128,.22);border:0;border-radius:10px;
+  color:var(--text);padding:12px;font-size:16px;line-height:1.35;outline:none;
+  min-height:44px;white-space:pre-wrap;word-break:break-word;overflow-y:auto;
+  -webkit-user-select:text;user-select:text;cursor:text}
+.edit-field:focus{box-shadow:0 0 0 2px rgba(125,107,240,.45)}
+.edit-field.is-empty::before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
+.app.theme-light .edit-field{background:#fff;color:#171a2e}
+.edit-multiline{min-height:96px;max-height:180px}
+.search-wrap .edit-field{flex:1;height:48px;min-height:48px;border-radius:999px;
+  padding:12px 42px 12px 18px;font-size:16px;white-space:nowrap;overflow:hidden;
+  background:rgba(44,44,46,.55);border:1px solid rgba(255,255,255,.10);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.25);
+  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
+.app.theme-light .search-wrap .edit-field{background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.07);
+  box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(23,26,46,.12)}
+.search-wrap .edit-field:focus{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.25)}
+.chat-search-bar .edit-field{flex:1;border-radius:999px;padding:10px 16px;min-height:42px;
+  white-space:nowrap;overflow:hidden;background:rgba(118,118,128,.24)}
+.app.theme-light .chat-search-bar .edit-field{background:rgba(255,255,255,.85)}
+.settings-page .edit-field,.sheet .edit-field{flex:1}

@@ -443,6 +443,72 @@ async fn restore_history(identity: &Identity, set_contacts: WriteSignal<Vec<Cont
     }
 }
 
+
+/// v18: shared text entry as contenteditable div — NO form
+/// controls anywhere in the DOM, so iOS shows no ^ v ✓ form
+/// accessory pill on any screen (composer, search, sign-up,
+/// recovery, profile, invite, group). Plain-text paste,
+/// placeholder, Enter blurs single-line fields.
+#[component]
+fn EditField(
+    value: ReadSignal<String>,
+    set_value: WriteSignal<String>,
+    placeholder: &'static str,
+    #[prop(optional)] class: &'static str,
+    #[prop(optional)] multiline: bool,
+    #[prop(optional)] autocap: &'static str,
+    #[prop(optional)] style: &'static str,
+    #[prop(optional)] id: &'static str,
+    #[prop(optional)] on_change: Option<Rc<dyn Fn()>>,
+) -> impl IntoView {
+    let node = NodeRef::<leptos::html::Div>::new();
+    // Sync external changes (clear search, prefilled name) into
+    // the DOM when the field is not being typed in.
+    Effect::new(move |_| {
+        let v = value.get();
+        if let Some(el) = node.get() {
+            let focused = web_sys::window()
+                .and_then(|w| w.document())
+                .and_then(|d| d.active_element())
+                .map(|a| a == *el.as_ref())
+                .unwrap_or(false);
+            if (!focused || v.is_empty()) && el.inner_text() != v {
+                el.set_text_content(Some(&v));
+            }
+        }
+    });
+    view! {
+        <div node_ref=node id=id class=format!("edit-field {class}")
+            class:is-empty=move || value.get().is_empty()
+            style=style
+            contenteditable="true" role="textbox"
+            aria-multiline=if multiline { "true" } else { "false" }
+            aria-label=placeholder
+            data-placeholder=placeholder
+            autocapitalize=if autocap.is_empty() { "sentences" } else { autocap }
+            spellcheck="false"
+            on:input=move |ev| {
+                let text = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
+                    .map(|e| e.inner_text()).unwrap_or_default();
+                let text = if text == "\n" { String::new() } else { text };
+                set_value.set(text);
+                if let Some(cb) = &on_change { cb(); }
+            }
+            on:paste=move |ev| {
+                ev.prevent_default();
+                let _ = js_sys::eval("var t=(event.clipboardData||window.clipboardData).getData('text/plain');document.execCommand('insertText',false,t);");
+            }
+            on:keydown=move |ev| {
+                if ev.key() == "Enter" && !multiline {
+                    ev.prevent_default();
+                    if let Some(el) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) {
+                        let _ = el.blur();
+                    }
+                }
+            }></div>
+    }
+}
+
 #[component]
 fn Onboarding() -> impl IntoView {
     let (mode, set_mode) = signal("welcome".to_string());
@@ -460,8 +526,7 @@ fn Onboarding() -> impl IntoView {
                 {move || match mode.get().as_str() {
                     "signup" => view! { <div>
                         <label class="sub">"Display name"</label>
-                        <input placeholder="Your name" prop:value=name
-                            on:input=move |ev| set_name.set(event_target_value(&ev)) />
+                        <EditField value=name set_value=set_name placeholder="Your name" />
                         <button style="width:100%;margin-top:12px" on:click=move |_| {
                             let display = name.get_untracked();
                             if display.trim().is_empty() {
@@ -495,8 +560,7 @@ fn Onboarding() -> impl IntoView {
                     "verify" => view! { <div>
                         <h3>"Confirm your words"</h3>
                         <p class="sub" style="white-space:normal">"Type words number 3, 11 and 24 from your list, separated by spaces."</p>
-                        <input placeholder="word3 word11 word24" prop:value=check_words
-                            on:input=move |ev| set_check_words.set(event_target_value(&ev)) />
+                        <EditField value=check_words set_value=set_check_words placeholder="word3 word11 word24" autocap="none" />
                         <button style="width:100%;margin-top:12px" on:click=move |_| {
                             let words: Vec<String> = new_key.get_untracked().split_whitespace().map(|w| w.to_string()).collect();
                             let given: Vec<String> = check_words.get_untracked().split_whitespace().map(|w| w.to_lowercase()).collect();
@@ -512,11 +576,8 @@ fn Onboarding() -> impl IntoView {
                     </div> }.into_any(),
                     "login" => view! { <div>
                         <label class="sub">"Your 24 recovery words"</label>
-                        <textarea rows="4" placeholder="word1 word2 word3 … word24"
-                            prop:value=recovery
-                            on:input=move |ev| set_recovery.set(event_target_value(&ev)) />
-                        <input placeholder="Display name" style="margin-top:8px" prop:value=name
-                            on:input=move |ev| set_name.set(event_target_value(&ev)) />
+                        <EditField value=recovery set_value=set_recovery placeholder="word1 word2 word3 … word24" multiline=true autocap="none" class="edit-multiline" />
+                        <EditField value=name set_value=set_name placeholder="Display name" style="margin-top:8px" />
                         <button style="width:100%;margin-top:12px" on:click=move |_| {
                             let raw = recovery.get_untracked();
                             {
@@ -1161,8 +1222,7 @@ fn App() -> impl IntoView {
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
                 <div class="topbar" style="gap:10px">
                     <div class="search-wrap">
-                        <input placeholder="Search chats" tabindex="-1" autocomplete="off" prop:value=search
-                            on:input=move |ev| set_search.set(event_target_value(&ev)) />
+                        <EditField value=search set_value=set_search placeholder="Search chats" autocap="none" />
                         {move || (!search.get().is_empty()).then(|| view! {
                             <button class="search-clear" aria-label="Clear search" on:click=move |_| set_search.set(String::new())>"✕"</button>
                         })}
@@ -1303,9 +1363,7 @@ fn App() -> impl IntoView {
                     })}
                 {move || show_chat_search.get().then(|| view! {
                     <div class="chat-search-bar">
-                        <input id="chat-search-input" tabindex="-1" type="search" placeholder="Search in this chat" autocomplete="off"
-                            prop:value=chat_search
-                            on:input=move |ev| { set_chat_search.set(event_target_value(&ev)); set_chat_search_idx.set(0); } />
+                        <EditField id="chat-search-input" value=chat_search set_value=set_chat_search placeholder="Search in this chat" autocap="none" on_change=Rc::new(move || set_chat_search_idx.set(0)) />
                         <span class="sub">{move || {
                             let q = chat_search.get().to_lowercase();
                             if q.is_empty() { return String::new(); }
@@ -1634,7 +1692,7 @@ fn App() -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "profile">
                     <label class="sub">"Display name"</label>
                     <div style="display:flex;gap:8px">
-                        <input prop:value=name_in on:input=move |ev| set_name_in.set(event_target_value(&ev)) />
+                        <EditField value=name_in set_value=set_name_in placeholder="Display name" />
                         <button on:click=save_name>"Save"</button>
                     </div>
                     <label class="sub">"Profile photo"</label>
@@ -1775,9 +1833,7 @@ fn App() -> impl IntoView {
                         <div class="sheet" on:click=move |ev| ev.stop_propagation()>
                             <div style="display:flex;align-items:center"><h3>"New chat"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_show_new.set(false)>"✕"</button></div>
                             <label class="sub">"Paste their invite code"</label>
-                            <input placeholder="nocturne-XXXX-XXXX"
-                                prop:value=invite_in
-                                on:input=move |ev| set_invite_in.set(event_target_value(&ev)) />
+                            <EditField value=invite_in set_value=set_invite_in placeholder="nocturne-XXXX-XXXX" autocap="none" multiline=true class="edit-multiline" />
                             <button style="width:100%" on:click=add_contact>"Start encrypted chat"</button>
                             {move || (!notice.get().is_empty()).then(|| view! { <p class="error-text">{notice.get()}</p> })}
                             <button class="ghost" style="width:100%" on:click=move |_| {
@@ -1794,8 +1850,7 @@ fn App() -> impl IntoView {
                             }>"📝 Note to self"</button>
                             <label class="sub">"New group (all your contacts)"</label>
                             <div style="display:flex;gap:8px">
-                                <input placeholder="Group name" prop:value=group_name_in
-                                    on:input=move |ev| set_group_name_in.set(event_target_value(&ev)) />
+                                <EditField value=group_name_in set_value=set_group_name_in placeholder="Group name" />
                                 <button on:click=move |_| {
                                     let name = group_name_in.get_untracked().trim().to_string();
                                     if name.is_empty() { set_notice.set("Give the group a name.".into()); return; }
