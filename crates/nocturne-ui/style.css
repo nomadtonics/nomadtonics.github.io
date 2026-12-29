@@ -827,3 +827,88 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
   white-space:nowrap;overflow:hidden;background:rgba(118,118,128,.24)}
 .app.theme-light .chat-search-bar .edit-field{background:rgba(255,255,255,.85)}
 .settings-page .edit-field,.sheet .edit-field{flex:1}
+
+/* v19 (29 Dec 2026, Popeye likes Muse composer reply): replying
+   morphs composer into one rounded glass card — reply header
+   inside top, text below, + bottom-left, mic/send bottom-right.
+   Normal pill composer untouched when not replying. */
+#composer.replying{display:grid;left:16px;right:16px;
+  bottom:calc(8px + env(safe-area-inset-bottom)*0.15);
+  grid-template-columns:auto 1fr auto;align-items:end;column-gap:8px;row-gap:2px;
+  grid-template-areas:"head head head" "edit edit edit" "plus . action";
+  padding:10px 12px 10px;border-radius:28px;
+  background:rgba(44,44,46,.72)!important;border:1px solid rgba(255,255,255,.10)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 10px 30px rgba(0,0,0,.35)!important;
+  backdrop-filter:blur(22px) saturate(180%)!important;-webkit-backdrop-filter:blur(22px) saturate(180%)!important;
+  animation:swap-in .18s ease-out}
+.app.theme-light #composer.replying{background:rgba(255,255,255,.85)!important;
+  border-color:rgba(0,0,0,.07)!important;box-shadow:inset 0 1px 0 #fff,0 10px 30px rgba(23,26,46,.16)!important}
+.reply-card-head{grid-area:head;display:flex;align-items:flex-start;gap:8px;
+  background:rgba(118,118,128,.22);border-radius:16px;padding:8px 8px 8px 14px;margin-bottom:6px}
+.app.theme-light .reply-card-head{background:rgba(118,118,128,.14)}
+.reply-card-text{flex:1;min-width:0}
+.reply-card-title{font-size:13px;color:var(--muted);line-height:1.3}
+.reply-card-quote{font-size:15px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reply-card-close{flex:none;width:32px;height:32px;min-height:32px;border:0;border-radius:50%;
+  background:transparent;color:var(--muted);font-size:15px;display:grid;place-items:center;cursor:pointer}
+#composer.replying .composer-pill{grid-area:edit;background:transparent!important;border:0!important;
+  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  min-height:0;padding:2px 6px}
+#composer.replying .composer-edit{padding:8px 2px;max-height:110px}
+#composer.replying .composer-plus{grid-area:plus;background:transparent!important;border:0!important;
+  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  width:44px;height:44px;min-height:44px}
+#composer.replying>.swap-btn,#composer.replying>span{grid-area:action;justify-self:end}
+#composer.replying .composer-mic{background:transparent!important;border:0!important;
+  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  width:44px;height:44px;min-height:44px}
+#composer.replying .composer-mic.recording{background:#ff453a!important;color:#fff}
+#composer.replying .send-btn{width:44px;height:44px;min-height:44px}
+.chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(215px + env(safe-area-inset-bottom))}
+.chat-screen:has(#composer.replying) .attach-menu{bottom:calc(225px + env(safe-area-inset-bottom))}
+
+/* v19b (Popeye: "Pill also should be like how it is here"):
+   Muse composer proportions — taller rounded-rect pill/card,
+   same dark glass fill and radius in normal and reply modes. */
+.composer-pill{min-height:56px;border-radius:28px;padding:6px 18px;
+  background:rgba(36,36,38,.78);border:1px solid rgba(255,255,255,.09);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 8px 24px rgba(0,0,0,.30);
+  backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%)}
+.app.theme-light .composer-pill{background:rgba(255,255,255,.88);border-color:rgba(0,0,0,.06)}
+#composer .glass-circle{width:56px;height:56px;min-height:56px;
+  background:rgba(36,36,38,.78);border-color:rgba(255,255,255,.09)}
+.app.theme-light #composer .glass-circle{background:rgba(255,255,255,.88)}
+#composer .send-btn{width:56px;height:56px;min-height:56px}
+#composer:not(.replying).has-draft .mic-wrap{display:none}
+#composer.replying{grid-template-columns:auto 1fr auto auto;
+  grid-template-areas:"head head head head" "edit edit edit edit" "plus . mic send";
+  background:rgba(36,36,38,.82)!important;border-radius:28px}
+#composer.replying>.mic-wrap{grid-area:mic;justify-self:end}
+#composer.replying>.send-btn{grid-area:send;justify-self:end}
+#composer.replying .composer-plus,#composer.replying .composer-mic{width:44px;height:44px;min-height:44px}
+#composer.replying .send-btn{width:44px;height:44px;min-height:44px}
+
+/* v19c (Popeye: "Messages also should look like how it's here"):
+   Muse-style cards — sent = clean dark grey rounded card,
+   received = plain readable text, no bright violet bubbles.
+   Timestamp/ticks/lock subtle; quote/reaction/media kept. */
+.msg{max-width:min(86%,560px);padding:12px 16px;padding-right:34px;border-radius:24px;
+  font-size:16px;line-height:1.45;box-shadow:none}
+.msg.me{background:#2c2c2e;color:#f5f5f7;border-bottom-right-radius:24px}
+.msg.them{background:transparent;color:var(--text);border-bottom-left-radius:24px;
+  padding-left:4px;max-width:min(92%,560px)}
+.app.theme-light .msg.me{background:#e9e9eb;color:#171a2e;border:0}
+.app.theme-light .msg.them{background:transparent;color:#171a2e;border:0}
+.msg .t{font-size:11px;opacity:.5;margin-top:6px}
+.msg .t.seen{color:inherit;opacity:.75}
+.msg-dots{opacity:.35}
+.msg .quote{border-left:0;background:rgba(118,118,128,.22);border-radius:14px;
+  padding:8px 12px;margin-bottom:8px;opacity:1;font-size:14px;color:inherit}
+.app.theme-light .msg .quote{background:rgba(118,118,128,.16)}
+.msg .reaction{background:#3a3a3c;border-color:rgba(255,255,255,.12)}
+.app.theme-light .msg .reaction{background:#fff;border-color:rgba(0,0,0,.08)}
+.msg-img{border-radius:18px}
+.chat-screen[style*="gradient"] .msg.me{background:rgba(44,44,46,.88);color:#f5f5f7;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.chat-screen[style*="gradient"] .msg.them{background:rgba(0,0,0,.38);color:#f5f5f7;
+  padding-left:16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}

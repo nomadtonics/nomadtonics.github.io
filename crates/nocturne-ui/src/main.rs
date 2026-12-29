@@ -671,6 +671,7 @@ fn App() -> impl IntoView {
     let (selected_msg, set_selected_msg) = signal(Option::<usize>::None);
     let (msg_menu_pos, set_msg_menu_pos) = signal((0i32, 0i32));
     let (reply_quote, set_reply_quote) = signal(String::new());
+    let (reply_author, set_reply_author) = signal(String::new());
     let (forward_text, set_forward_text) = signal(String::new());
     let (touch_x, set_touch_x) = signal(0.0f64);
     let (touch_y, set_touch_y) = signal(0.0f64);
@@ -985,6 +986,7 @@ fn App() -> impl IntoView {
             let mid = new_msg_id();
             let reply_to = preview_text(&reply_quote.get_untracked());
             set_reply_quote.set(String::new());
+            set_reply_author.set(String::new());
             // Optimistic bubble immediately; network work happens
             // behind it. On failure the bubble is removed and the
             // draft restored, so a message is never silently lost.
@@ -1391,6 +1393,20 @@ fn App() -> impl IntoView {
                             let quote_target = contact.messages.iter().position(|x| x.text == m.reply_to || preview_text(&x.text) == quote);
                             let msg_text = m.text.clone();
                             let msg_text_row = msg_text.clone();
+                            let reply_author_row = if m.mine {
+                                my_name.get_untracked()
+                            } else if contact.note_to_self {
+                                "yourself".to_string()
+                            } else if contact.group_name.is_some() {
+                                // Group messages are stored "Name: text".
+                                msg_text.split_once(": ").filter(|(n, _)| n.len() <= 40)
+                                    .map(|(n, _)| n.to_string())
+                                    .unwrap_or_else(|| contact.bundle.display_name.clone())
+                            } else if !contact.name_override.is_empty() {
+                                contact.name_override.clone()
+                            } else {
+                                contact.bundle.display_name.clone()
+                            };
                             let reaction = m.reaction.clone();
                             let ticks = if !m.mine { "" } else if m.failed { " ⚠" } else if m.pending { " 🕐" } else if m.seen > 0.0 { " ✓✓" } else if m.delivered > 0.0 { " ✓✓" } else { " ✓" };
                             let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
@@ -1437,6 +1453,7 @@ fn App() -> impl IntoView {
                                     let dy = (ev.client_y() as f64) - sy;
                                     if dx < -60.0 && dx.abs() > dy.abs() * 1.4 {
                                         set_reply_quote.set(preview_text(&msg_text_row));
+                                        set_reply_author.set(reply_author_row.clone());
                                         let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();");
                                     }
                                 }>
@@ -1462,10 +1479,6 @@ fn App() -> impl IntoView {
                         }}).collect_view()
                     })}
                 </div>
-                {move || (!reply_quote.get().is_empty()).then(|| view! {
-                    <div class="reply-banner"><span>"↩ "{preview_text(&reply_quote.get())}</span>
-                        <button class="ghost" style="border:0;margin-left:auto" on:click=move |_| set_reply_quote.set(String::new())>"✕"</button></div>
-                })}
                 {move || (!notice.get().is_empty()).then(|| view! {
                     <div class="notice-toast">{notice.get()}</div>
                 })}
@@ -1479,7 +1492,20 @@ fn App() -> impl IntoView {
                         </button>
                     </div>
                 })}
-                <div id="composer" class:hidden=move || contacts.get().is_empty()>
+                <div id="composer" class:hidden=move || contacts.get().is_empty()
+                    class:replying=move || !reply_quote.get().is_empty()
+                    class:has-draft=move || !draft.get().trim().is_empty()>
+                    {move || (!reply_quote.get().is_empty()).then(|| view! {
+                        <div class="reply-card-head">
+                            <div class="reply-card-text">
+                                <div class="reply-card-title">"Replying to "{reply_author.get()}</div>
+                                <div class="reply-card-quote">{preview_text(&reply_quote.get())}</div>
+                            </div>
+                            <button class="reply-card-close" aria-label="Cancel reply"
+                                on:pointerdown=move |ev| ev.prevent_default()
+                                on:click=move |_| { set_reply_quote.set(String::new()); set_reply_author.set(String::new()); }>"✕"</button>
+                        </div>
+                    })}
                     <button class="composer-plus glass-circle" aria-label="Attach"
                         on:pointerdown=move |ev| ev.prevent_default()
                         on:click=move |_| set_show_attach.update(|v| *v = !*v)>"＋"</button>
@@ -1531,9 +1557,9 @@ fn App() -> impl IntoView {
                             }
                         }></div>
                     </div>
-                    {move || if draft.get().trim().is_empty() {
+                    {move || {
                         view! {
-                            <span style="display:flex;align-items:center">
+                            <span class="mic-wrap" style="display:flex;align-items:center">
                             <button class="composer-mic glass-circle swap-btn" class:recording=move || recording.get() aria-label="Voice message"
                                 on:pointerdown=move |ev| ev.prevent_default()
                                 on:click=move |_| {
@@ -1560,8 +1586,6 @@ fn App() -> impl IntoView {
                                 }}</button>
                             </span>
                         }.into_any()
-                    } else {
-                        view! { <span></span> }.into_any()
                     }}
                     <button class="send-btn swap-btn" class:hidden=move || draft.get().trim().is_empty()
                         aria-label="Send message"
@@ -1920,7 +1944,20 @@ fn App() -> impl IntoView {
                             <div class="msg-menu-card">
                             <button class="msg-menu-row" on:click={
                                 let text = msg.text.clone();
-                                move |_| { set_reply_quote.set(preview_text(&text)); set_selected_msg.set(None); let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();"); }
+                                let author = if msg.mine {
+                                    my_name.get_untracked()
+                                } else if contact.note_to_self {
+                                    "yourself".to_string()
+                                } else if contact.group_name.is_some() {
+                                    text.split_once(": ").filter(|(n, _)| n.len() <= 40)
+                                        .map(|(n, _)| n.to_string())
+                                        .unwrap_or_else(|| contact.bundle.display_name.clone())
+                                } else if !contact.name_override.is_empty() {
+                                    contact.name_override.clone()
+                                } else {
+                                    contact.bundle.display_name.clone()
+                                };
+                                move |_| { set_reply_quote.set(preview_text(&text)); set_reply_author.set(author.clone()); set_selected_msg.set(None); let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();"); }
                             }><span class="msg-menu-icon">"↩"</span>"Reply"</button>
                             <button class="msg-menu-row" on:click={
                                 let text = msg.text.clone();
