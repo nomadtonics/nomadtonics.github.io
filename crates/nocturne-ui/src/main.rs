@@ -1158,7 +1158,7 @@ fn App() -> impl IntoView {
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
                 <div class="topbar" style="gap:10px">
                     <div class="search-wrap">
-                        <input placeholder="🔍 Search chats" prop:value=search
+                        <input placeholder="Search chats" tabindex="-1" autocomplete="off" prop:value=search
                             on:input=move |ev| set_search.set(event_target_value(&ev)) />
                         {move || (!search.get().is_empty()).then(|| view! {
                             <button class="search-clear" aria-label="Clear search" on:click=move |_| set_search.set(String::new())>"✕"</button>
@@ -1268,7 +1268,7 @@ fn App() -> impl IntoView {
                 }>
                 <div class="topbar chat-topbar">
                     <button class="glass-btn back" aria-label="Back" on:click=move |_| set_in_chat.set(false)>"‹"</button>
-                    <div class="identity-pill">
+                    <button class="identity-pill" aria-label="Chat profile and options" on:click=move |_| set_show_options.set(true)>
                         <span class="identity-avatar">{move || {
                             let src = contacts.get().get(active.get()).map(|c| {
                                 if c.avatar.starts_with("data:") { c.avatar.clone() }
@@ -1291,8 +1291,7 @@ fn App() -> impl IntoView {
                                 if secs > 0 { format!("🔒 · ⏳ {}", timer_label(secs)) } else { "🔒 encrypted".to_string() }
                             }}</span>
                         </span>
-                    </div>
-                    <button class="glass-btn" aria-label="Chat options" on:click=move |_| set_show_options.set(true)>"⋮"</button>
+                    </button>
                 </div>
                 {move || contacts.get().is_empty().then(|| view! {
                         <div class="empty"><div style="font-size:64px">"🌙"</div>
@@ -1301,7 +1300,7 @@ fn App() -> impl IntoView {
                     })}
                 {move || show_chat_search.get().then(|| view! {
                     <div class="chat-search-bar">
-                        <input id="chat-search-input" type="search" placeholder="Search in this chat" autocomplete="off"
+                        <input id="chat-search-input" tabindex="-1" type="search" placeholder="Search in this chat" autocomplete="off"
                             prop:value=chat_search
                             on:input=move |ev| { set_chat_search.set(event_target_value(&ev)); set_chat_search_idx.set(0); } />
                         <span class="sub">{move || {
@@ -1315,7 +1314,16 @@ fn App() -> impl IntoView {
                         <button class="ghost" aria-label="Close search" on:click=move |_| { set_show_chat_search.set(false); set_chat_search.set(String::new()); }>"✕"</button>
                     </div>
                 })}
-                <div id="msgs" class:hidden=move || contacts.get().is_empty()>
+                <div id="msgs" class:hidden=move || contacts.get().is_empty()
+                    on:pointerup=move |ev| {
+                        // Tap (not scroll/swipe/long-press drag) on the
+                        // chat screen dismisses the keyboard.
+                        let dx = (ev.client_x() as f64 - touch_x.get_untracked()).abs();
+                        let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
+                        if dx < 10.0 && dy < 10.0 {
+                            let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e&&document.activeElement===e)e.blur();");
+                        }
+                    }>
                     {move || contacts.get().get(active.get()).map(|contact| {
                         contact.messages.iter().enumerate().map(|(idx, m)| {
                             let quote = preview_text(&m.reply_to);
@@ -1402,35 +1410,19 @@ fn App() -> impl IntoView {
                 })}
                 {move || show_attach.get().then(|| view! {
                     <div class="attach-menu">
-                        <label class="attach-row" for="attach-camera">
+                        <button class="attach-row" on:click=move |_| { set_show_attach.set(false); pick_photo(true); }>
                             <span class="attach-icon">"📷"</span>"Camera"
-                        </label>
-                        <label class="attach-row" for="attach-photos">
+                        </button>
+                        <button class="attach-row" on:click=move |_| { set_show_attach.set(false); pick_photo(false); }>
                             <span class="attach-icon">"🖼️"</span>"Photos"
-                        </label>
+                        </button>
                     </div>
                 })}
-                <input id="attach-camera" type="file" accept="image/*" capture="environment" style="display:none"
-                    on:change=move |_| {
-                        set_show_attach.set(false);
-                        let _ = js_sys::eval(r#"
-                          const f=document.getElementById('attach-camera').files[0];
-                          if(f){const img=new Image();img.onload=()=>{const sc=Math.min(1,900/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);const e=document.getElementById('composer-input');if(e){e.value=c.toDataURL('image/jpeg',0.82);e.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('.send-btn');if(b)b.click();}};img.src=URL.createObjectURL(f);}
-                        "#);
-                    } />
-                <input id="attach-photos" type="file" accept="image/*" style="display:none"
-                    on:change=move |_| {
-                        set_show_attach.set(false);
-                        let _ = js_sys::eval(r#"
-                          const f=document.getElementById('attach-photos').files[0];
-                          if(f){const img=new Image();img.onload=()=>{const sc=Math.min(1,900/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);const e=document.getElementById('composer-input');if(e){e.value=c.toDataURL('image/jpeg',0.82);e.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('.send-btn');if(b)b.click();}};img.src=URL.createObjectURL(f);}
-                        "#);
-                    } />
                 <div id="composer" class:hidden=move || contacts.get().is_empty()>
-                    <div class="composer-pill">
-                    <button class="composer-plus" aria-label="Attach"
+                    <button class="composer-plus glass-circle" aria-label="Attach"
                         on:pointerdown=move |ev| ev.prevent_default()
                         on:click=move |_| set_show_attach.update(|v| *v = !*v)>"＋"</button>
+                    <div class="composer-pill">
                     <textarea id="composer-input" rows="1" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="true" name="nocturne-message"
                         prop:placeholder=move || contacts.get().get(active.get()).map(|c| {
                             if c.note_to_self { "Message yourself".to_string() }
@@ -1468,10 +1460,11 @@ fn App() -> impl IntoView {
                                 }
                             }
                         } />
+                    </div>
                     {move || if draft.get().trim().is_empty() {
                         view! {
                             <span style="display:flex;align-items:center">
-                            <button class="composer-mic" class:recording=move || recording.get() aria-label="Voice message"
+                            <button class="composer-mic glass-circle swap-btn" class:recording=move || recording.get() aria-label="Voice message"
                                 on:pointerdown=move |ev| ev.prevent_default()
                                 on:click=move |_| {
                                     if recording.get_untracked() {
@@ -1500,11 +1493,10 @@ fn App() -> impl IntoView {
                     } else {
                         view! { <span></span> }.into_any()
                     }}
-                    <button class="send-btn" class:hidden=move || draft.get().trim().is_empty()
+                    <button class="send-btn swap-btn" class:hidden=move || draft.get().trim().is_empty()
                         aria-label="Send message"
                         on:pointerdown=move |ev| ev.prevent_default()
                         on:click=move |_| send()>"↑"</button>
-                    </div>
                 </div>
             </section>
 
@@ -1519,7 +1511,7 @@ fn App() -> impl IntoView {
                 }>
                 <div class="profile-head" class:hidden=move || profile_page.get() != "main">
                     <h2 class="profile-title">"Profile and settings"</h2>
-                    <label class="profile-photo" title="Change photo">
+                    <label class="profile-photo" title="Change photo" on:click=move |_| pick_avatar()>
                         {{
                             let my_id_av = my_id.clone();
                             move || {
@@ -1529,17 +1521,10 @@ fn App() -> impl IntoView {
                             }
                         }}
                         <span class="photo-badge" title="Edit photo">"✎"</span>
-                        <input id="avatar-file" type="file" accept="image/*" style="display:none"
-                            on:change=move |_| {
-                                let _ = js_sys::eval(r#"
-                                  const f=document.getElementById('avatar-file').files[0];
-                                  if(f){const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');const s=Math.min(img.width,img.height);x.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,256,256);localStorage.setItem('nocturne.rust.avatar',c.toDataURL('image/jpeg',0.85));location.reload();};img.src=URL.createObjectURL(f);}
-                                "#);
-                            } />
                     </label>
                     <h2 style="margin:12px 0 2px">{move || my_name.get()}</h2>
                     <div class="mono">{my_id.clone()}</div>
-                    <label class="edit-photo-btn" for="avatar-file">"Edit photo"</label>
+                    <button class="edit-photo-btn" on:click=move |_| pick_avatar()>"Edit photo"</button>
                 </div>
 
                 {[vec![("🎟️","Invite","Generate a fresh one-time code","invite"),
@@ -1642,7 +1627,7 @@ fn App() -> impl IntoView {
                     </div>
                     <label class="sub">"Profile photo"</label>
                     <p class="sub" style="white-space:normal">"Every new account starts with the same Nocturne moon image. Set your own image any time — it is never replaced unless you remove it."</p>
-                    <label class="edit-photo-btn" for="avatar-file">{move || if avatar.get().starts_with("data:") { "Update photo" } else { "Set your photo" }}</label>
+                    <label class="edit-photo-btn" on:click=move |_| pick_avatar()>{move || if avatar.get().starts_with("data:") { "Update photo" } else { "Set your photo" }}</label>
                     {move || avatar.get().starts_with("data:").then(|| view! {
                         <button class="ghost" on:click=move |_| {
                             set("nocturne.rust.avatar", "");
@@ -2396,6 +2381,41 @@ async fn sleep_ms(ms: u32) {
 
 async fn gloo_timers_sleep() {
     sleep_ms(15000).await;
+}
+
+/// Photo picking without hidden <input type=file> in the DOM:
+/// iOS shows its ^ v ✓ keyboard accessory pill when multiple form
+/// controls exist in the page; creating the input on demand (and
+/// removing it after) keeps the composer the only form control.
+fn pick_photo(camera: bool) {
+    let capture = if camera { "i.capture='environment';" } else { "" };
+    let _ = js_sys::eval(&format!(r#"
+      const i=document.createElement('input');i.type='file';i.accept='image/*';{capture}
+      i.style.display='none';document.body.appendChild(i);
+      i.onchange=()=>{{const f=i.files[0];i.remove();if(!f)return;
+        const img=new Image();img.onload=()=>{{const sc=Math.min(1,900/Math.max(img.width,img.height));
+        const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);
+        c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+        const e=document.getElementById('composer-input');
+        if(e){{e.value=c.toDataURL('image/jpeg',0.82);e.dispatchEvent(new Event('input',{{bubbles:true}}));
+        const b=document.querySelector('.send-btn');if(b)b.click();}}}};
+        img.src=URL.createObjectURL(f);}};
+      i.click();
+    "#));
+}
+
+fn pick_avatar() {
+    let _ = js_sys::eval(r#"
+      const i=document.createElement('input');i.type='file';i.accept='image/*';
+      i.style.display='none';document.body.appendChild(i);
+      i.onchange=()=>{const f=i.files[0];i.remove();if(!f)return;
+        const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=256;
+        const x=c.getContext('2d');const s=Math.min(img.width,img.height);
+        x.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,256,256);
+        localStorage.setItem('nocturne.rust.avatar',c.toDataURL('image/jpeg',0.85));location.reload();};
+        img.src=URL.createObjectURL(f);};
+      i.click();
+    "#);
 }
 
 fn main() {
