@@ -74,15 +74,69 @@ fn state_file() -> String {
 }
 
 fn snapshot_json(inner: &Inner) -> Option<String> {
-    let data = Persisted {
-        bundles: inner.bundles.clone(),
-        prekeys: inner.prekeys.clone(),
-        envelopes: inner.envelopes.clone(),
-        invites: inner.invites.clone(),
-        history: inner.history.clone(),
-        push_subs: inner.push_subs.clone(),
-    };
-    serde_json::to_string(&data).ok()
+    // Serialize borrowed views: deep-cloning the whole state on every
+    // write multiplied memory several-fold and OOM-killed the free
+    // 512Mi instance (29 Dec 2026).
+    #[derive(serde::Serialize)]
+    struct Borrowed<'a> {
+        bundles: &'a HashMap<String, Value>,
+        prekeys: &'a HashMap<String, Vec<Value>>,
+        envelopes: &'a HashMap<String, Vec<Value>>,
+        invites: &'a HashMap<String, String>,
+        history: &'a HashMap<String, String>,
+        push_subs: &'a HashMap<String, Value>,
+    }
+    serde_json::to_string(&Borrowed {
+        bundles: &inner.bundles,
+        prekeys: &inner.prekeys,
+        envelopes: &inner.envelopes,
+        invites: &inner.invites,
+        history: &inner.history,
+        push_subs: &inner.push_subs,
+    })
+    .ok()
+}
+
+/// Hard bounds so relay memory cannot grow without limit.
+const MAX_PREKEYS_PER_IDENTITY: usize = 60;
+const MAX_ENVELOPES_PER_RECIPIENT: usize = 500;
+const MAX_ENVELOPE_QUEUE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_ONCE_INVITES_PER_IDENTITY: usize = 20;
+const MAX_BUNDLE_BYTES: usize = 512 * 1024;
+const MAX_HISTORY_BYTES: usize = 1_500_000;
+
+fn value_bytes(v: &Value) -> usize {
+    // Cheap upper-bound estimate without serializing.
+    match v {
+        Value::String(s) => s.len() + 2,
+        Value::Array(a) => a.iter().map(value_bytes).sum::<usize>() + 2,
+        Value::Object(o) => {
+            o.iter().map(|(k, v)| k.len() + 3 + value_bytes(v)).sum::<usize>() + 2
+        }
+        _ => 8,
+    }
+}
+
+/// Trim state to bounds. Called on load and before persist so legacy
+/// oversized state (e.g. prekey stacks appended on every app open)
+/// shrinks instead of being carried forever.
+fn enforce_bounds(inner: &mut Inner) {
+    for stack in inner.prekeys.values_mut() {
+        if stack.len() > MAX_PREKEYS_PER_IDENTITY {
+            // Pops take from the end (newest); drop oldest from front.
+            stack.drain(..stack.len() - MAX_PREKEYS_PER_IDENTITY);
+        }
+    }
+    inner.prekeys.retain(|_, v| !v.is_empty());
+    for queue in inner.envelopes.values_mut() {
+        while queue.len() > MAX_ENVELOPES_PER_RECIPIENT
+            || queue.iter().map(value_bytes).sum::<usize>() > MAX_ENVELOPE_QUEUE_BYTES
+        {
+            if queue.is_empty() { break; }
+            queue.remove(0); // oldest first
+        }
+    }
+    inner.envelopes.retain(|_, v| !v.is_empty());
 }
 
 /// Sequential writer to Postgres, set up in `main` when DATABASE_URL
@@ -90,7 +144,7 @@ fn snapshot_json(inner: &Inner) -> Option<String> {
 /// never block on the database while holding the state lock, and
 /// snapshots are written in order (bursts are coalesced to the
 /// latest one).
-static DB_WRITER: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<String>> =
+static DB_WRITER: std::sync::OnceLock<tokio::sync::watch::Sender<Option<String>>> =
     std::sync::OnceLock::new();
 static PERSISTENCE_MODE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 static DB_LAST_WRITE_OK: std::sync::atomic::AtomicBool =
@@ -102,9 +156,9 @@ fn persist(inner: &Inner) {
     // same-instance safety net if a database write fails.
     let _ = std::fs::write(state_file(), &json);
     if let Some(tx) = DB_WRITER.get() {
-        if tx.send(json).is_err() {
-            eprintln!("nocturne-relay: database writer unavailable; state kept in local file only");
-        }
+        // Watch channel keeps only the newest snapshot: a slow writer
+        // can never accumulate an unbounded queue of full-state copies.
+        let _ = tx.send(Some(json));
     }
 }
 
@@ -207,38 +261,41 @@ async fn database_load(url: &str) -> Option<Persisted> {
 }
 
 fn spawn_database_writer(url: String) {
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let (tx, mut rx) = tokio::sync::watch::channel::<Option<String>>(None);
     if DB_WRITER.set(tx).is_err() {
         return;
     }
     tokio::spawn(async move {
-        while let Some(mut json) = rx.recv().await {
-            // Coalesce a burst of snapshots down to the newest one.
-            while let Ok(newer) = rx.try_recv() {
-                json = newer;
-            }
+        let mut client: Option<tokio_postgres::Client> = None;
+        while rx.changed().await.is_ok() {
+            // Debounce bursts: wait briefly, then take only the newest.
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            let json = rx.borrow_and_update().clone();
+            let Some(json) = json else { continue };
             let mut written = false;
             for attempt in 0..2 {
-                match connect_database(&url).await {
-                    Ok(client) => match client
-                        .batch_execute(DB_CREATE_TABLE)
-                        .await
-                    {
-                        Ok(()) => match client.execute(DB_UPSERT, &[&json]).await {
+                if client.is_none() {
+                    match connect_database(&url).await {
+                        Ok(c) => {
+                            if c.batch_execute(DB_CREATE_TABLE).await.is_ok() {
+                                client = Some(c);
+                            }
+                        }
+                        Err(e) => {
+                            eprintln!("nocturne-relay: database connect failed (attempt {}): {e}", attempt + 1)
+                        }
+                    }
+                }
+                if let Some(c) = &client {
+                    match c.execute(DB_UPSERT, &[&json]).await {
                         Ok(_) => {
                             written = true;
                             break;
                         }
-                            Err(e) => {
-                                eprintln!("nocturne-relay: database state write failed (attempt {}): {e}", attempt + 1)
-                            }
-                        },
                         Err(e) => {
-                            eprintln!("nocturne-relay: database state write failed (attempt {}): {e}", attempt + 1)
+                            eprintln!("nocturne-relay: database state write failed (attempt {}): {e}", attempt + 1);
+                            client = None; // reconnect next attempt
                         }
-                    },
-                    Err(e) => {
-                        eprintln!("nocturne-relay: database connect failed (attempt {}): {e}", attempt + 1)
                     }
                 }
             }
@@ -306,6 +363,7 @@ async fn main() {
             inner.invites = saved.invites;
             inner.history = saved.history;
             inner.push_subs = saved.push_subs;
+            enforce_bounds(&mut inner);
         }
         // Seed/refresh the database with whatever we restored, so a
         // file-only state migrates into Postgres on first deploy.
@@ -391,8 +449,23 @@ fn no_cache_html(html: &'static str) -> Response {
         .into_response()
 }
 
-async fn health() -> Json<Value> {
+async fn health(State(state): State<Shared>) -> Json<Value> {
+    let counts = {
+        let inner = state.lock().unwrap();
+        json!({
+            "bundles": inner.bundles.len(),
+            "prekey_stacks": inner.prekeys.len(),
+            "prekeys": inner.prekeys.values().map(Vec::len).sum::<usize>(),
+            "queued_recipients": inner.envelopes.len(),
+            "queued_envelopes": inner.envelopes.values().map(Vec::len).sum::<usize>(),
+            "invites": inner.invites.len(),
+            "history_blobs": inner.history.len(),
+            "push_subs": inner.push_subs.len(),
+            "live_channels": inner.live.len(),
+        })
+    };
     Json(json!({
+        "state_counts": counts,
         "status": "ok",
         "service": "nocturne-relay",
         "framework": "axum",
@@ -409,8 +482,12 @@ async fn post_bundle(State(state): State<Shared>, Json(body): Json<Value>) -> Re
     let Some(id) = body.get("identity_id").and_then(Value::as_str).map(str::to_string) else {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "identity_id required"}))).into_response();
     };
+    if value_bytes(&body) > MAX_BUNDLE_BYTES {
+        return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"error": "bundle too large"}))).into_response();
+    }
     let code = {
         let mut inner = state.lock().unwrap();
+        let changed = inner.bundles.get(&id) != Some(&body);
         inner.bundles.insert(id.clone(), body);
         // Deterministic short invite code from the fingerprint, so the
         // same code comes back even after a relay restart.
@@ -427,10 +504,14 @@ async fn post_bundle(State(state): State<Shared>, Json(body): Json<Value>) -> Re
                 code.push(ALPHABET[((x >> 64) as usize) % ALPHABET.len()] as char);
                 if i == 3 { code.push('-'); }
             }
+            let invite_new = inner.invites.get(&code) != Some(&id);
             inner.invites.insert(code.clone(), id.clone());
-            code
+            (code, invite_new)
         };
-        persist(&inner);
+        let (code, invite_new) = code;
+        if changed || invite_new {
+            persist(&inner);
+        }
         code
     };
     Json(json!({"ok": true, "identity_id": id, "invite_code": code})).into_response()
@@ -453,6 +534,19 @@ async fn post_invite_new(State(state): State<Shared>, Json(body): Json<Value>) -
     let mut inner = state.lock().unwrap();
     if !inner.bundles.contains_key(&id) {
         return (StatusCode::NOT_FOUND, Json(json!({"error": "publish bundle first"}))).into_response();
+    }
+    // Bound one-time invites per identity (oldest are unknowable, so
+    // drop arbitrary excess beyond the cap).
+    let mine: Vec<String> = inner
+        .invites
+        .iter()
+        .filter(|(k, v)| k.starts_with("once:") && *v == &id)
+        .map(|(k, _)| k.clone())
+        .collect();
+    if mine.len() >= MAX_ONCE_INVITES_PER_IDENTITY {
+        for k in mine.iter().take(mine.len() + 1 - MAX_ONCE_INVITES_PER_IDENTITY) {
+            inner.invites.remove(k);
+        }
     }
     inner.invites.insert(format!("once:{code}"), id);
     persist(&inner);
@@ -492,7 +586,20 @@ async fn post_prekeys(State(state): State<Shared>, Json(body): Json<Value>) -> R
     };
     let mut inner = state.lock().unwrap();
     let stack = inner.prekeys.entry(id.clone()).or_default();
-    stack.extend(keys);
+    // Clients upload a fresh batch on every open; without a cap this
+    // stack grew forever (a key contributor to the 29 Dec OOM).
+    for key in keys {
+        let kid = key.get("prekey_id").and_then(Value::as_str).map(str::to_owned);
+        if let Some(kid) = &kid {
+            if stack.iter().any(|k| k.get("prekey_id").and_then(Value::as_str) == Some(kid)) {
+                continue;
+            }
+        }
+        stack.push(key);
+    }
+    if stack.len() > MAX_PREKEYS_PER_IDENTITY {
+        stack.drain(..stack.len() - MAX_PREKEYS_PER_IDENTITY);
+    }
     let count = stack.len(); persist(&inner);
     Json(json!({ "prekeys_waiting_for": id, "count": count })).into_response()
 }
@@ -545,7 +652,10 @@ async fn post_envelope(State(state): State<Shared>, Json(body): Json<Value>) -> 
         // on the next poll/open, and the one-time prekey makes the
         // duplicate copy harmless (its secret is already consumed).
         let queue = inner.envelopes.entry(recipient.clone()).or_default();
-        if queue.len() >= 500 {
+        if queue.len() >= MAX_ENVELOPES_PER_RECIPIENT
+            || queue.iter().map(value_bytes).sum::<usize>() + value_bytes(&body)
+                > MAX_ENVELOPE_QUEUE_BYTES
+        {
             return error("recipient queue full");
         }
         queue.push(body.clone());
@@ -604,7 +714,11 @@ async fn collect_envelopes(State(state): State<Shared>, Path(id): Path<String>) 
     let envelopes = {
         let mut inner = state.lock().unwrap();
         let taken = inner.envelopes.remove(&id).unwrap_or_default();
-        persist(&inner);
+        // Polling clients collect every few seconds; persisting the
+        // whole state on every empty poll was pure memory churn.
+        if !taken.is_empty() {
+            persist(&inner);
+        }
         taken
     };
     Json(json!({ "recipient_id": id, "envelopes": envelopes }))
@@ -638,21 +752,29 @@ async fn ws_session(socket: WebSocket, state: Shared, recipient: String) {
             return;
         }
     }
-    loop {
+    'session: loop {
         tokio::select! {
             pushed = rx.recv() => match pushed {
                 Ok(text) => {
-                    if sender.send(Message::Text(text.into())).await.is_err() { break; }
+                    if sender.send(Message::Text(text.into())).await.is_err() { break 'session; }
                 }
-                Err(_) => break,
+                Err(_) => break 'session,
             },
             incoming = receiver.next() => match incoming {
                 Some(Ok(Message::Ping(payload))) => {
-                    if sender.send(Message::Pong(payload)).await.is_err() { break; }
+                    if sender.send(Message::Pong(payload)).await.is_err() { break 'session; }
                 }
                 Some(Ok(_)) => {}
-                _ => break,
+                _ => break 'session,
             },
+        }
+    }
+    // Drop the live channel when nobody is listening so the map does
+    // not accumulate a channel (and its buffered strings) per identity.
+    let mut inner = state.lock().unwrap();
+    if let Some(tx) = inner.live.get(&recipient) {
+        if tx.receiver_count() == 0 {
+            inner.live.remove(&recipient);
         }
     }
 }
@@ -716,7 +838,7 @@ async fn post_history(
     Json(body): Json<Value>,
 ) -> Json<Value> {
     if let Some(blob) = body.get("blob").and_then(|b| b.as_str()) {
-        if blob.len() <= 1_500_000 {
+        if blob.len() <= MAX_HISTORY_BYTES {
             let mut inner = shared.lock().unwrap();
             inner.history.insert(identity_id, blob.to_string());
             persist(&inner);
@@ -838,6 +960,25 @@ mod tests {
         assert!(!database_use_tls(
             "postgres://user:pass@db.example.com/db?sslmode=disable"
         ));
+    }
+
+    #[test]
+    fn bounds_trim_prekeys_and_envelope_bytes() {
+        let mut inner = Inner::default();
+        inner.prekeys.insert(
+            "a".into(),
+            (0..500).map(|i| json!({"prekey_id": i.to_string()})).collect(),
+        );
+        inner.envelopes.insert(
+            "b".into(),
+            (0..50).map(|_| json!({"ciphertext": "x".repeat(500_000)})).collect(),
+        );
+        enforce_bounds(&mut inner);
+        assert_eq!(inner.prekeys["a"].len(), MAX_PREKEYS_PER_IDENTITY);
+        // Newest prekeys kept (pops take from the end).
+        assert_eq!(inner.prekeys["a"].last().unwrap()["prekey_id"], "499");
+        let bytes: usize = inner.envelopes["b"].iter().map(value_bytes).sum();
+        assert!(bytes <= MAX_ENVELOPE_QUEUE_BYTES, "queue bytes {bytes}");
     }
 
     #[test]
