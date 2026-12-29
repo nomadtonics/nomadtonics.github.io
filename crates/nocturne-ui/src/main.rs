@@ -115,6 +115,39 @@ fn default_avatar(_seed: &str) -> String {
     format!("data:image/svg+xml;utf8,{}", svg.replace('#', "%23").replace(' ', "%20"))
 }
 
+
+// Media payloads travel as data: URIs inside the encrypted text.
+// NEVER show that raw code anywhere a message is previewed, quoted,
+// copied or searched — always a clean label. Sanitizing at render
+// also cleans quotes stored before this fix.
+fn media_payload(text: &str) -> Option<(&'static str, &str, bool)> {
+    let (body, forwarded) = match text.strip_prefix("↪ Forwarded\n") {
+        Some(rest) => (rest, true),
+        None => (text, false),
+    };
+    if body.starts_with("data:audio") { Some(("audio", body, forwarded)) }
+    else if body.starts_with("data:image") { Some(("image", body, forwarded)) }
+    else if body.starts_with("data:") { Some(("file", body, forwarded)) }
+    else { None }
+}
+fn preview_text(text: &str) -> String {
+    if let Some((kind, _, forwarded)) = media_payload(text) {
+        let label = match kind { "audio" => "🎙 Voice message", "image" => "📷 Photo", _ => "📎 Attachment" };
+        return if forwarded { format!("↪ Forwarded · {label}") } else { label.to_string() };
+    }
+    // Legacy/embedded data URI inside otherwise normal text: cut it.
+    if let Some(i) = text.find("data:").filter(|&i| text[i..].contains(";base64,")) {
+        let head = text[..i].trim_end();
+        let label = if text[i..].starts_with("data:audio") { "🎙 Voice message" }
+            else if text[i..].starts_with("data:image") { "📷 Photo" } else { "📎 Attachment" };
+        return if head.is_empty() { label.to_string() } else { format!("{head} {label}") };
+    }
+    text.to_string()
+}
+fn searchable_text(text: &str) -> Option<String> {
+    if media_payload(text).is_some() || text.contains(";base64,") { None } else { Some(text.to_lowercase()) }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Contact {
     bundle: PublicBundle,
@@ -888,7 +921,7 @@ fn App() -> impl IntoView {
             set_draft.set(String::new());
             let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e){e.style.height='auto';e.focus();}");
             let mid = new_msg_id();
-            let reply_to = reply_quote.get_untracked();
+            let reply_to = preview_text(&reply_quote.get_untracked());
             set_reply_quote.set(String::new());
             // Optimistic bubble immediately; network work happens
             // behind it. On failure the bubble is removed and the
@@ -1159,7 +1192,7 @@ fn App() -> impl IntoView {
                                 let name = if contact.note_to_self { "Note to self".to_string() }
                                     else if let Some(g) = &contact.group_name { format!("👥 {g}") }
                                     else if !contact.name_override.is_empty() { contact.name_override.clone() } else { contact.bundle.display_name.clone() };
-                                let last = contact.messages.last().map(|m| if m.text.starts_with("data:image") { "📷 Photo".to_string() } else if m.text.starts_with("data:audio") { "🎙 Voice message".to_string() } else { m.text.clone() }).unwrap_or_else(|| "No messages yet".into());
+                                let last = contact.messages.last().map(|m| preview_text(&m.text)).unwrap_or_else(|| "No messages yet".into());
                                 let icon = if contact.note_to_self { "📝".to_string() }
                                     else if contact.group_name.is_some() { "👥".to_string() }
                                     else { name.chars().next().unwrap_or('?').to_string() };
@@ -1273,7 +1306,7 @@ fn App() -> impl IntoView {
                         <span class="sub">{move || {
                             let q = chat_search.get().to_lowercase();
                             if q.is_empty() { return String::new(); }
-                            let n = contacts.get().get(active.get()).map(|c| c.messages.iter().filter(|m| !m.text.starts_with("data:") && m.text.to_lowercase().contains(&q)).count()).unwrap_or(0);
+                            let n = contacts.get().get(active.get()).map(|c| c.messages.iter().filter(|m| searchable_text(&m.text).map(|t| t.contains(&q)).unwrap_or(false)).count()).unwrap_or(0);
                             format!("{n} found")
                         }}</span>
                         <button class="ghost" aria-label="Previous match" on:click=move |_| jump_chat_search(&contacts, active.get_untracked(), &chat_search.get_untracked(), chat_search_idx.get_untracked(), true, set_chat_search_idx)>"↑"</button>
@@ -1285,8 +1318,8 @@ fn App() -> impl IntoView {
                     style=move || contacts.get().get(active.get()).map(|c| wallpaper_style(&c.wallpaper)).unwrap_or_default()>
                     {move || contacts.get().get(active.get()).map(|contact| {
                         contact.messages.iter().enumerate().map(|(idx, m)| {
-                            let quote = m.reply_to.clone();
-                            let quote_target = contact.messages.iter().position(|x| x.text == m.reply_to);
+                            let quote = preview_text(&m.reply_to);
+                            let quote_target = contact.messages.iter().position(|x| x.text == m.reply_to || preview_text(&x.text) == quote);
                             let msg_text = m.text.clone();
                             let msg_text_row = msg_text.clone();
                             let reaction = m.reaction.clone();
@@ -1334,7 +1367,7 @@ fn App() -> impl IntoView {
                                     let dx = (ev.client_x() as f64) - sx;
                                     let dy = (ev.client_y() as f64) - sy;
                                     if dx < -60.0 && dx.abs() > dy.abs() * 1.4 {
-                                        set_reply_quote.set(msg_text_row.clone());
+                                        set_reply_quote.set(preview_text(&msg_text_row));
                                         let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();");
                                     }
                                 }>
@@ -1347,12 +1380,11 @@ fn App() -> impl IntoView {
                                         let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
                                     }
                                 }>{quote}</div> })}
-                                {if m.text.starts_with("data:audio") {
-                                    view! { <span class="voice-msg"><span>"🎙"</span><audio controls=true preload="metadata" src=m.text.clone()></audio></span> }.into_any()
-                                } else if m.text.starts_with("data:image") {
-                                    view! { <img class="msg-img" src=m.text.clone() alt="Photo" /> }.into_any()
-                                } else {
-                                    view! { <span>{m.text.clone()}</span> }.into_any()
+                                {match media_payload(&m.text) {
+                                    Some(("audio", src, fwd)) => view! { <span>{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<span class="voice-msg"><span>"🎙"</span><audio controls=true preload="metadata" src=src.to_string()></audio></span></span> }.into_any(),
+                                    Some(("image", src, fwd)) => view! { <span>{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="msg-img" src=src.to_string() alt="Photo" /></span> }.into_any(),
+                                    Some(_) => view! { <span>"📎 Attachment"</span> }.into_any(),
+                                    None => view! { <span>{preview_text(&m.text)}</span> }.into_any(),
                                 }}
                                 <span class=tick_class>{fmt_time(m.ts)}{ticks}" 🔒"</span>
                                 {(!reaction.is_empty()).then(|| view! { <span class="reaction">{reaction}</span> })}
@@ -1362,7 +1394,7 @@ fn App() -> impl IntoView {
                     })}
                 </div>
                 {move || (!reply_quote.get().is_empty()).then(|| view! {
-                    <div class="reply-banner"><span>"↩ "{reply_quote.get()}</span>
+                    <div class="reply-banner"><span>"↩ "{preview_text(&reply_quote.get())}</span>
                         <button class="ghost" style="border:0;margin-left:auto" on:click=move |_| set_reply_quote.set(String::new())>"✕"</button></div>
                 })}
                 {move || (!notice.get().is_empty()).then(|| view! {
@@ -1833,7 +1865,7 @@ fn App() -> impl IntoView {
                             <div class="msg-menu-card">
                             <button class="msg-menu-row" on:click={
                                 let text = msg.text.clone();
-                                move |_| { set_reply_quote.set(if text.starts_with("data:image") { "📷 Photo".into() } else { text.clone() }); set_selected_msg.set(None); let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();"); }
+                                move |_| { set_reply_quote.set(preview_text(&text)); set_selected_msg.set(None); let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();"); }
                             }><span class="msg-menu-icon">"↩"</span>"Reply"</button>
                             <button class="msg-menu-row" on:click={
                                 let text = msg.text.clone();
@@ -1842,8 +1874,8 @@ fn App() -> impl IntoView {
                             <button class="msg-menu-row" on:click={
                                 let text = msg.text.clone();
                                 move |_| {
-                                    if text.starts_with("data:image") {
-                                        set_notice.set("Photos cannot be copied as text.".into());
+                                    if media_payload(&text).is_some() || text.contains(";base64,") {
+                                        set_notice.set("Media cannot be copied as text.".into());
                                     } else {
                                         let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({text:?})"));
                                         set_notice.set("Copied ✓".into());
@@ -2134,7 +2166,7 @@ fn jump_chat_search(
     if q.is_empty() { return; }
     let hits: Vec<usize> = contacts.get_untracked().get(active)
         .map(|c| c.messages.iter().enumerate()
-            .filter(|(_, m)| !m.text.starts_with("data:") && m.text.to_lowercase().contains(&q))
+            .filter(|(_, m)| searchable_text(&m.text).map(|t| t.contains(&q)).unwrap_or(false))
             .map(|(i, _)| i).collect())
         .unwrap_or_default();
     if hits.is_empty() { return; }
