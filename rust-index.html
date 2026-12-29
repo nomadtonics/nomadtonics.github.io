@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" style="background:#0a0d1c;color-scheme:dark">
+<html lang="en" style="background:#000;color-scheme:dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0d1c">
+<meta name="theme-color" content="#000">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Nocturne — pure Rust, post-quantum</title>
@@ -15,7 +15,7 @@
 <meta name="apple-mobile-web-app-title" content="Nocturne">
 <script>
 // Pre-paint theme: no dark flash for light-theme users.
-try{var __t=localStorage.getItem('nocturne.rust.theme');if(__t==='light'){document.documentElement.style.background='#f4f5fb';document.documentElement.style.colorScheme='light';var __m=document.querySelector('meta[name="theme-color"]');if(__m)__m.setAttribute('content','#f4f5fb');}}catch(_){}
+try{var __t=localStorage.getItem('nocturne.rust.theme');if(__t==='light'){document.documentElement.style.background='#f2f2f7';document.documentElement.style.colorScheme='light';var __m=document.querySelector('meta[name="theme-color"]');if(__m)__m.setAttribute('content','#f2f2f7');}}catch(_){}
 // Keyboard-aware viewport (v4 regression fix): on iOS standalone the
 // keyboard shrinks visualViewport AND pans it (offsetTop > 0). Setting
 // only the height left .app anchored to the layout viewport, so iOS
@@ -136,7 +136,7 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
-<link rel="stylesheet" href="/rust/style-141bd7b148e8c6cc.css"/>
+<link rel="stylesheet" href="/rust/style-4cf1f42255682b1c.css"/>
 <link rel="modulepreload" href="/rust/nocturne-ui-21ef03f22183d29c.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-21ef03f22183d29c_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
-<body><div id="splash" style="position:fixed;inset:0;display:grid;place-items:center;background:#0a0d1c;color:#eceefc;font-family:system-ui"><div style="text-align:center"><div style="font-size:64px">🌙</div><p>Nocturne</p><p style="color:#9aa3c7;font-size:13px">post-quantum encrypted…</p></div></div></body>
+<body><div id="splash" style="position:fixed;inset:0;display:grid;place-items:center;background:#000;color:#f5f5f7;font-family:system-ui"><div style="text-align:center"><div style="font-size:64px">🌙</div><p>Nocturne</p><p style="color:#9aa3c7;font-size:13px">post-quantum encrypted…</p></div></div></body>
 </html>

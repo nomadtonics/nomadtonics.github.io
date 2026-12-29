@@ -653,47 +653,104 @@ h2,h3{letter-spacing:-.02em}
 .attach-menu{left:12px;bottom:88px}
 
 /* ============================================================
-   v14 (29 Dec 2026, Popeye retest): backgrounds STILL there.
-   v13 left hairline pill/circle outlines — the shapes
-   themselves read as backgrounds. Remove ALL of it top and
-   bottom: no fills, no blur, no shadows, no outlines behind
-   back / identity / options / composer / tab pill / search.
-   Avatar+name plain, icons plain, text plain on the chat
-   background. Wallpaper now paints the whole chat screen
-   (see main.rs) so it shows through top and bottom.
-   Layout, spacing, tap targets, send accent circle kept.
+   v15 (29 Dec 2026, Popeye clarification): the circular glossy
+   things were FINE — that is where the glossy look comes from.
+   v14 wrongly stripped them. The background he meant is INSIDE
+   the chat: fill the screen and scroll, and a panel/band showed
+   behind the messages, distinct from the screen background.
+   Causes: (1) html inline background was navy #0a0d1c while the
+   app is pure black, so scroll/overscroll revealed a different
+   layer at the edges; light theme body stayed black under the
+   #f2f2f7 app. (2) wallpaper painted only part of the screen.
+   Fix: every layer (html/body/app/chat screen) is the SAME plain
+   background edge-to-edge, #msgs and message rows paint nothing,
+   wallpaper covers the whole chat screen behind top bar,
+   messages and composer with no panel boundaries. Glossy glass
+   circles/pills/search/tab pill restored (v10 values). Items 1
+   (top sticks while typing) and 3 (+/mic inside composer, no
+   camera) untouched.
    ============================================================ */
-.topbar,.chat-topbar,#composer,.chat-search-bar,.reply-banner,.conn-banner,
-.screen.scroll .topbar,.screen.scroll .topbar.settings-topbar,
-.app.theme-light .screen.scroll .topbar,
-.app.theme-light .screen.scroll .topbar.settings-topbar{
-  background:transparent!important;border:0!important;box-shadow:none!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.glass-btn,.identity-pill,.newchat,.composer-pill,
-.app.theme-light .glass-btn,.app.theme-light .identity-pill,
-.app.theme-light .newchat,.app.theme-light .composer-pill{
-  background:transparent!important;border:0!important;box-shadow:none!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;outline:none!important}
-.tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar,.app.theme-light .tabbar,
-html.is-standalone .app.ios .tabbar,html.is-standalone .app:not(.ios) .tabbar{
-  background:transparent!important;border:0!important;box-shadow:none!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.tab,.app.ios .tab,.app .tabbar .tab{background:transparent!important;box-shadow:none!important;border:0!important}
-.tab.on,.app.ios .tab.on{background:transparent!important;box-shadow:none!important;color:var(--accent)!important}
-.search-wrap input,.app.theme-light .search-wrap input,
-.chat-search-bar input,.app.theme-light .chat-search-bar input{
-  background:transparent!important;border:0!important;box-shadow:none!important}
-.search-wrap input:focus,.chat-search-bar input:focus{box-shadow:none!important;border:0!important}
-.chat-search-bar .ghost{background:transparent!important;border:0!important;box-shadow:none!important}
-#composer textarea,#composer textarea:focus{background:transparent!important;border:0!important;box-shadow:none!important}
-.composer-plus:active,.composer-mic:active,.composer-mic.recording,
-.app.theme-light .composer-plus:active{background:transparent!important}
-.composer-mic.recording{color:#ff453a}
-.identity-avatar,.avatar{background:transparent!important}
-.profile-head,.profile-photo{background:transparent!important;border:0!important;box-shadow:none!important}
-.edit-photo-btn,.app.theme-light .edit-photo-btn{background:transparent!important;border:0!important;box-shadow:none!important}
-#msgs{background:transparent}
+/* one plain background, every layer, no inner chat panel */
+html,body{background:#000}
+html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
+.chat-screen,.chat-topbar,#msgs,.msg-row,#composer,.chat-search-bar,
+.screen.scroll .topbar,.screen.scroll .topbar.settings-topbar{
+  background:transparent;border:0;box-shadow:none}
+#msgs{background:transparent!important;background-image:none!important;border-radius:0}
+/* glossy glass restored: back/options circles, identity pill,
+   composer pill, new-chat circle */
+.glass-btn,.identity-pill,.newchat,.composer-pill{
+  background:rgba(44,44,46,.55);border:1px solid rgba(255,255,255,.10);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.25);
+  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
+.app.theme-light .glass-btn,.app.theme-light .identity-pill,.app.theme-light .newchat{
+  background:rgba(255,255,255,.65);border-color:rgba(0,0,0,.06);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 6px 18px rgba(23,26,46,.12)}
+.app.theme-light .composer-pill{
+  background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.07);
+  box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(23,26,46,.12)}
+#composer textarea,#composer textarea:focus{background:transparent;border:0;box-shadow:none}
+.composer-plus:active{background:rgba(255,255,255,.08)}
+.app.theme-light .composer-plus:active{background:rgba(0,0,0,.06)}
+.composer-mic.recording{color:#ff453a;background:rgba(255,69,58,.14)}
+.reply-banner{background:rgba(118,118,128,.2);border:0}
+.app.theme-light .reply-banner{background:rgba(118,118,128,.14)}
+/* glossy bottom tab pill restored */
+.tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{
+  background:rgba(38,40,52,.55)!important;border:1px solid rgba(255,255,255,.14)!important;
+  backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
+  box-shadow:0 14px 40px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.18)!important}
+.app.theme-light .tabbar,.app.theme-light.ios .tabbar,.app.theme-light:not(.ios) .tabbar{
+  background:rgba(255,255,255,.65)!important;border-color:rgba(0,0,0,.06)!important;
+  box-shadow:0 14px 40px rgba(23,26,46,.18),inset 0 1px 0 rgba(255,255,255,.8)!important}
+.app .tabbar .tab,.app.ios .tabbar .tab,.app.desktop .tabbar .tab,.app.android .tabbar .tab{background:transparent;box-shadow:none;border:0;color:var(--muted)}
+.app .tabbar .tab.on,.app.ios .tabbar .tab.on,.app.desktop .tabbar .tab.on,.app.android .tabbar .tab.on{background:rgba(8,9,16,.72);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.app.theme-light .tabbar .tab.on,.app.theme-light.ios .tabbar .tab.on,.app.theme-light.desktop .tabbar .tab.on{background:rgba(255,255,255,.9);color:#1c1c1e;box-shadow:0 2px 8px rgba(23,26,46,.12)}
+/* search fields: iOS grey glossy fill restored */
+.search-wrap input,.chat-search-bar input{background:rgba(118,118,128,.24);border:0;border-radius:10px;box-shadow:none}
+.app.theme-light .search-wrap input,.app.theme-light .chat-search-bar input{background:rgba(118,118,128,.12)}
+.search-wrap input:focus,.chat-search-bar input:focus{box-shadow:none;border:0}
+.chat-search-bar .ghost{background:transparent;border:0;box-shadow:none}
+/* profile: picture itself plain, edit button subtle pill */
+.profile-head,.profile-photo{background:transparent;border:0;box-shadow:none}
+.edit-photo-btn{background:rgba(118,118,128,.24);border:0;box-shadow:none}
+.app.theme-light .edit-photo-btn{background:rgba(118,118,128,.14)}
+.avatar{background:#2c2c2e}
+.app.theme-light .avatar{background:#e9e9ee}
 /* wallpaper covers whole chat screen: keep top/bottom text readable on it in both themes */
 .chat-screen[style*="gradient"]{--text:#f5f5f7;--muted:#c6c6d2;color:#f5f5f7}
 .chat-screen[style*="gradient"] #composer textarea{color:#f5f5f7}
 .chat-screen[style*="gradient"] #composer textarea::placeholder{color:#c6c6d2}
+
+/* v15 overlay (Popeye precise clarification): message cards must
+   be VISIBLE scrolling behind/under the top name area and the
+   bottom composer area. Header/composer containers are fully
+   transparent overlays; only the glossy pills/circles paint.
+   #msgs is full-height edge-to-edge behind them, with top/bottom
+   padding so first/last cards are reachable clear of the pills. */
+.chat-screen{position:relative}
+#msgs{position:absolute;inset:0;z-index:1;
+  padding:calc(76px + env(safe-area-inset-top)) 16px calc(84px + env(safe-area-inset-bottom))}
+#msgs::after{content:"";flex:none;min-height:2px}
+.chat-topbar{position:absolute;top:0;left:0;right:0;z-index:10;
+  background:transparent!important;border:0!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;pointer-events:none}
+.chat-topbar>*{pointer-events:auto}
+#composer{position:absolute;left:0;right:0;bottom:0;z-index:10;
+  background:transparent!important;border:0!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;pointer-events:none}
+#composer>*{pointer-events:auto}
+.chat-search-bar{position:absolute;top:calc(72px + env(safe-area-inset-top));left:0;right:0;z-index:9;background:transparent}
+.reply-banner{position:absolute;left:14px;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:9;margin:0}
+.chat-screen .empty{position:absolute;inset:0;z-index:1}
+/* chat list: search + new-chat float over the scrolling list */
+.chats-screen{position:relative}
+.chats-screen>.topbar{position:absolute;top:0;left:0;right:0;z-index:10;background:transparent!important;
+  border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;pointer-events:none}
+.chats-screen>.topbar>*{pointer-events:auto}
+.chats-screen .chatlist{position:absolute;inset:0;z-index:1;
+  padding-top:calc(72px + env(safe-area-inset-top))}
+.chats-screen .conn-banner{position:absolute;top:calc(72px + env(safe-area-inset-top));left:14px;right:14px;z-index:9;margin:0}
+@media(min-width:900px){
+  .chats-screen .chatlist{padding-bottom:96px}
+}
