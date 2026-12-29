@@ -61,38 +61,32 @@ fn fmt_time(ts: f64) -> String {
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
 
-/// Random-looking default avatar, generated locally as an SVG data
-/// URI. Deterministic from the identity id, so the same person gets
-/// the same default on every device and in every contact's list —
-/// no external service, nothing to sync. Uploaded photos (data:)
-/// always win; preset emoji avatars were removed 28 Dec 2026.
-fn default_avatar(seed: &str) -> String {
-    let mut h: u64 = 0xcbf29ce484222325;
-    for b in seed.bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x100000001b3);
-    }
-    let hue = h % 360;
-    let hue2 = (hue + 60 + (h >> 9) % 120) % 360;
-    let mx = 58 + (h >> 17) % 30; // moon x
-    let my = 34 + (h >> 23) % 26; // moon y
-    let mut stars = String::new();
-    let mut s = h;
-    for _ in 0..14 {
-        s ^= s << 13; s ^= s >> 7; s ^= s << 17;
-        let x = s % 100;
-        let y = (s >> 8) % 100;
-        let r = 1 + (s >> 16) % 2;
-        stars.push_str(&format!("<circle cx='{x}' cy='{y}' r='{r}' fill='white' opacity='.8'/>"));
-    }
-    let svg = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>\
-         <defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>\
-         <stop offset='0' stop-color='hsl({hue},65%,32%)'/>\
-         <stop offset='1' stop-color='hsl({hue2},70%,18%)'/></linearGradient></defs>\
-         <rect width='100' height='100' fill='url(#g)'/>{stars}\
-         <path d='M{mx} {my} a16 16 0 1 0 12 26 a13 13 0 1 1 -12 -26z' fill='#f5d97e'/></svg>"
-    );
+/// THE Nocturne default profile image — one unique design, the
+/// same for every new account and every contact without their own
+/// photo (Popeye, 29 Dec 2026). Uploaded photos (data:) always
+/// win and are never overridden by this. Generated locally as an
+/// SVG data URI: crescent moon over a night ridge, gold on deep
+/// indigo — recognisably Nocturne at any size.
+fn default_avatar(_seed: &str) -> String {
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>\
+         <defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'>\
+         <stop offset='0' stop-color='#232a63'/>\
+         <stop offset='.55' stop-color='#141a42'/>\
+         <stop offset='1' stop-color='#0a0d24'/></linearGradient>\
+         <radialGradient id='halo' cx='.5' cy='.5' r='.5'>\
+         <stop offset='0' stop-color='#f5d97e' stop-opacity='.55'/>\
+         <stop offset='1' stop-color='#f5d97e' stop-opacity='0'/></radialGradient></defs>\
+         <rect width='100' height='100' fill='url(#g)'/>\
+         <circle cx='18' cy='20' r='1.6' fill='white' opacity='.9'/>\
+         <circle cx='34' cy='12' r='1.1' fill='white' opacity='.7'/>\
+         <circle cx='82' cy='16' r='1.5' fill='white' opacity='.9'/>\
+         <circle cx='90' cy='34' r='1.1' fill='white' opacity='.65'/>\
+         <circle cx='12' cy='42' r='1.2' fill='white' opacity='.6'/>\
+         <circle cx='70' cy='8' r='1' fill='white' opacity='.7'/>\
+         <circle cx='50' cy='40' r='30' fill='url(#halo)'/>\
+         <path d='M62 22 a20 20 0 1 0 10 34 a16 16 0 1 1 -10 -34z' fill='#f5d97e'/>\
+         <path d='M0 100 L0 82 Q22 70 42 80 T78 78 Q92 74 100 80 L100 100 Z' fill='#070918'/>\
+         <path d='M0 100 L0 90 Q28 80 52 88 T100 88 L100 100 Z' fill='#04050f'/></svg>";
     format!("data:image/svg+xml;utf8,{}", svg.replace('#', "%23").replace(' ', "%20"))
 }
 
@@ -537,6 +531,8 @@ fn App() -> impl IntoView {
     let (in_chat, set_in_chat) = signal(false);
     let (search, set_search) = signal(String::new());
     let (show_options, set_show_options) = signal(false);
+    let (show_attach, set_show_attach) = signal(false);
+    let (show_msg_info, set_show_msg_info) = signal(false);
     let (profile_page, set_profile_page) = signal("main".to_string());
     let (fresh_invite, set_fresh_invite) = signal(String::new());
     let (theme, set_theme) = signal(get("nocturne.rust.theme").unwrap_or_else(|| "dark".into()));
@@ -1127,7 +1123,7 @@ fn App() -> impl IntoView {
                                 let name = if contact.note_to_self { "Note to self".to_string() }
                                     else if let Some(g) = &contact.group_name { format!("👥 {g}") }
                                     else if !contact.name_override.is_empty() { contact.name_override.clone() } else { contact.bundle.display_name.clone() };
-                                let last = contact.messages.last().map(|m| m.text.clone()).unwrap_or_else(|| "No messages yet".into());
+                                let last = contact.messages.last().map(|m| if m.text.starts_with("data:image") { "📷 Photo".to_string() } else { m.text.clone() }).unwrap_or_else(|| "No messages yet".into());
                                 let icon = if contact.note_to_self { "📝".to_string() }
                                     else if contact.group_name.is_some() { "👥".to_string() }
                                     else { name.chars().next().unwrap_or('?').to_string() };
@@ -1200,19 +1196,32 @@ fn App() -> impl IntoView {
                     let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
                     if start >= 0.0 && start < 40.0 && (ev.client_x() as f64) - start > 80.0 && dy < 60.0 { set_in_chat.set(false); }
                 }>
-                <div class="topbar">
-                    <button class="ghost back" on:click=move |_| set_in_chat.set(false)>"‹"</button>
-                    <b>{move || contacts.get().get(active.get()).map(|c| {
-                        if c.note_to_self { "📝 Note to self".to_string() }
-                        else if let Some(g) = &c.group_name { format!("👥 {g}") }
-                        else if !c.name_override.is_empty() { c.name_override.clone() } else { c.bundle.display_name.clone() }
-                    }).unwrap_or_default()}</b>
-                    <span class="conn">{move || {
-                        if status.get().contains("reconnecting") { return "● reconnecting…".to_string(); }
-                        let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
-                        if secs > 0 { format!("🔒 · ⏳ {}", timer_label(secs)) } else { "🔒".to_string() }
-                    }}</span>
-                    <button class="ghost" style="border:0;font-size:20px" on:click=move |_| set_show_options.set(true)>"⋮"</button>
+                <div class="topbar chat-topbar">
+                    <button class="glass-btn back" aria-label="Back" on:click=move |_| set_in_chat.set(false)>"‹"</button>
+                    <div class="identity-pill">
+                        <span class="identity-avatar">{move || {
+                            let src = contacts.get().get(active.get()).map(|c| {
+                                if c.avatar.starts_with("data:") { c.avatar.clone() }
+                                else if c.note_to_self { avatar.get() }
+                                else { String::new() }
+                            }).unwrap_or_default();
+                            let src = if src.starts_with("data:") { src } else { default_avatar("") };
+                            view! { <img src=src alt="" /> }
+                        }}</span>
+                        <span class="identity-text">
+                            <b>{move || contacts.get().get(active.get()).map(|c| {
+                                if c.note_to_self { "Note to self".to_string() }
+                                else if let Some(g) = &c.group_name { g.clone() }
+                                else if !c.name_override.is_empty() { c.name_override.clone() } else { c.bundle.display_name.clone() }
+                            }).unwrap_or_default()}</b>
+                            <span class="identity-sub">{move || {
+                                if status.get().contains("reconnecting") { return "● reconnecting…".to_string(); }
+                                let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
+                                if secs > 0 { format!("🔒 · ⏳ {}", timer_label(secs)) } else { "🔒 encrypted".to_string() }
+                            }}</span>
+                        </span>
+                    </div>
+                    <button class="glass-btn" aria-label="Chat options" on:click=move |_| set_show_options.set(true)>"⋮"</button>
                 </div>
                 {move || contacts.get().is_empty().then(|| view! {
                         <div class="empty"><div style="font-size:64px">"🌙"</div>
@@ -1278,13 +1287,17 @@ fn App() -> impl IntoView {
                             <div id=format!("msg-{idx}") class=if m.mine { "msg me" } else { "msg them" }
                                 class:new=move || idx + 1 == contacts.get_untracked().get(active.get_untracked()).map(|c| c.messages.len()).unwrap_or(0)
                                 on:contextmenu=move |ev| { ev.prevent_default(); }>
-                                <button class="msg-dots" aria-label="Message options" on:click=move |ev| { ev.stop_propagation(); set_msg_menu_pos.set((ev.client_x(), ev.client_y())); set_selected_msg.set(Some(idx)); }>"⋮"</button>
+                                <button class="msg-dots" aria-label="Message options" on:click=move |ev| { ev.stop_propagation(); set_msg_menu_pos.set((ev.client_x(), ev.client_y())); set_show_msg_info.set(false); set_selected_msg.set(Some(idx)); }>"⋮"</button>
                                 {(!quote.is_empty()).then(|| view! { <div class="quote" on:click=move |_| {
                                     if let Some(t) = quote_target {
                                         let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
                                     }
                                 }>{quote}</div> })}
-                                {m.text.clone()}
+                                {if m.text.starts_with("data:image") {
+                                    view! { <img class="msg-img" src=m.text.clone() alt="Photo" /> }.into_any()
+                                } else {
+                                    view! { <span>{m.text.clone()}</span> }.into_any()
+                                }}
                                 <span class=tick_class>{fmt_time(m.ts)}{ticks}" 🔒"</span>
                                 {(!reaction.is_empty()).then(|| view! { <span class="reaction">{reaction}</span> })}
                             </div>
@@ -1299,8 +1312,44 @@ fn App() -> impl IntoView {
                 {move || (!notice.get().is_empty()).then(|| view! {
                     <div class="notice-toast">{notice.get()}</div>
                 })}
+                {move || show_attach.get().then(|| view! {
+                    <div class="attach-menu">
+                        <label class="attach-row" for="attach-camera">
+                            <span class="attach-icon">"📷"</span>"Camera"
+                        </label>
+                        <label class="attach-row" for="attach-photos">
+                            <span class="attach-icon">"🖼️"</span>"Photos"
+                        </label>
+                    </div>
+                })}
+                <input id="attach-camera" type="file" accept="image/*" capture="environment" style="display:none"
+                    on:change=move |_| {
+                        set_show_attach.set(false);
+                        let _ = js_sys::eval(r#"
+                          const f=document.getElementById('attach-camera').files[0];
+                          if(f){const img=new Image();img.onload=()=>{const sc=Math.min(1,900/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);const e=document.getElementById('composer-input');if(e){e.value=c.toDataURL('image/jpeg',0.82);e.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('.send-btn');if(b)b.click();}};img.src=URL.createObjectURL(f);}
+                        "#);
+                    } />
+                <input id="attach-photos" type="file" accept="image/*" style="display:none"
+                    on:change=move |_| {
+                        set_show_attach.set(false);
+                        let _ = js_sys::eval(r#"
+                          const f=document.getElementById('attach-photos').files[0];
+                          if(f){const img=new Image();img.onload=()=>{const sc=Math.min(1,900/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);const e=document.getElementById('composer-input');if(e){e.value=c.toDataURL('image/jpeg',0.82);e.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('.send-btn');if(b)b.click();}};img.src=URL.createObjectURL(f);}
+                        "#);
+                    } />
                 <div id="composer" class:hidden=move || contacts.get().is_empty()>
-                    <textarea id="composer-input" rows="1" placeholder="Message…" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="true" name="nocturne-message"
+                    <button class="glass-btn attach-btn" aria-label="Attach photo"
+                        on:pointerdown=move |ev| ev.prevent_default()
+                        on:click=move |_| set_show_attach.update(|v| *v = !*v)>"＋"</button>
+                    <div class="composer-pill">
+                    <textarea id="composer-input" rows="1" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="true" name="nocturne-message"
+                        prop:placeholder=move || contacts.get().get(active.get()).map(|c| {
+                            if c.note_to_self { "Message yourself".to_string() }
+                            else if let Some(g) = &c.group_name { format!("Message {g}") }
+                            else if !c.name_override.is_empty() { format!("Message {}", c.name_override) }
+                            else { format!("Message {}", c.bundle.display_name) }
+                        }).unwrap_or_else(|| "Message".into())
                         prop:value=draft
                         on:input=move |ev| {
                             set_draft.set(event_target_value(&ev));
@@ -1309,8 +1358,6 @@ fn App() -> impl IntoView {
                         on:keydown={
                             let send = send.clone();
                             move |ev| {
-                                // Desktop: Enter sends, Shift+Enter newline.
-                                // Mobile: Enter is a newline (Send button sends).
                                 let wide = web_sys::window().map(|w| w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0) >= 900.0).unwrap_or(false);
                                 if ev.key() == "Enter" && !ev.shift_key() && wide {
                                     ev.prevent_default();
@@ -1318,10 +1365,18 @@ fn App() -> impl IntoView {
                                 }
                             }
                         } />
-                    <button class="send-btn" class:send-disabled=move || draft.get().trim().is_empty()
+                    {move || if draft.get().trim().is_empty() {
+                        view! {
+                            <label class="composer-cam" for="attach-photos" aria-label="Send a photo">"📷"</label>
+                        }.into_any()
+                    } else {
+                        view! { <span></span> }.into_any()
+                    }}
+                    <button class="send-btn" class:hidden=move || draft.get().trim().is_empty()
                         aria-label="Send message"
                         on:pointerdown=move |ev| ev.prevent_default()
-                        on:click=move |_| send()>"Send"</button>
+                        on:click=move |_| send()>"↑"</button>
+                    </div>
                 </div>
             </section>
 
@@ -1334,7 +1389,8 @@ fn App() -> impl IntoView {
                     let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
                     if start >= 0.0 && start < 40.0 && (ev.client_x() as f64) - start > 80.0 && dy < 60.0 { set_profile_page.set("main".into()); }
                 }>
-                <div class="card profile-head" class:hidden=move || profile_page.get() != "main">
+                <div class="profile-head" class:hidden=move || profile_page.get() != "main">
+                    <h2 class="profile-title">"Profile and settings"</h2>
                     <label class="profile-photo" title="Change photo">
                         {{
                             let my_id_av = my_id.clone();
@@ -1344,7 +1400,7 @@ fn App() -> impl IntoView {
                             view! { <img src=src alt="Profile photo" /> }.into_any()
                             }
                         }}
-                        <span class="photo-badge">"📷"</span>
+                        <span class="photo-badge" title="Edit photo">"✎"</span>
                         <input id="avatar-file" type="file" accept="image/*" style="display:none"
                             on:change=move |_| {
                                 let _ = js_sys::eval(r#"
@@ -1353,25 +1409,30 @@ fn App() -> impl IntoView {
                                 "#);
                             } />
                     </label>
-                    <h2 style="margin:10px 0 2px">{move || my_name.get()}</h2>
+                    <h2 style="margin:12px 0 2px">{move || my_name.get()}</h2>
                     <div class="mono">{my_id.clone()}</div>
+                    <label class="edit-photo-btn" for="avatar-file">"Edit photo"</label>
                 </div>
 
-                <div class="card options" class:hidden=move || profile_page.get() != "main">
-                    {[("🎟️","Invite","Generate a fresh one-time code","invite"),
-                      ("👤","Profile","Name and avatar","profile"),
-                      ("🔑","Recovery words","Your 24 words","recovery"),
-                      ("🔒","Privacy & security","Encryption, blocked chats","privacy"),
+                {[vec![("🎟️","Invite","Generate a fresh one-time code","invite"),
+                      ("👤","Profile","Name and photo","profile"),
+                      ("🔑","Recovery words","Your 24 words","recovery")],
+                  vec![("🔒","Privacy & security","Encryption, blocked chats","privacy"),
                       ("🔔","Notifications & appearance","Alerts and theme","settings"),
-                      ("ℹ️","About & help","Version and guidance","about")].iter().map(|(icon,title,sub,page)| {
+                      ("ℹ️","About & help","Version and guidance","about")]].into_iter().map(|group| {
+                    view! {
+                    <div class="card options" class:hidden=move || profile_page.get() != "main">
+                    {group.into_iter().map(|(icon,title,sub,page)| {
                         let page = page.to_string();
                         view! { <button class="option-row" on:click=move |_| set_profile_page.set(page.clone())>
-                            <span class="option-icon">{*icon}</span>
-                            <span style="flex:1;text-align:left"><b>{*title}</b><div class="sub">{*sub}</div></span>
+                            <span class="option-icon">{icon}</span>
+                            <span style="flex:1;text-align:left"><b>{title}</b><div class="sub">{sub}</div></span>
                             <span class="chev">"›"</span>
                         </button> }
                     }).collect_view()}
-                </div>
+                    </div>
+                    }
+                }).collect_view()}
                 <div class="topbar settings-topbar" class:hidden=move || profile_page.get() == "main">
                     <button class="ghost back" on:click=move |_| set_profile_page.set("main".into())>"‹"</button>
                     <b>{move || match profile_page.get().as_str() {
@@ -1452,12 +1513,13 @@ fn App() -> impl IntoView {
                         <button on:click=save_name>"Save"</button>
                     </div>
                     <label class="sub">"Profile photo"</label>
-                    <p class="sub" style="white-space:normal">"Tap your photo on the Profile screen to add your own image. Until then, Nocturne gives you a generated default."</p>
+                    <p class="sub" style="white-space:normal">"Every new account starts with the same Nocturne moon image. Set your own image any time — it is never replaced unless you remove it."</p>
+                    <label class="edit-photo-btn" for="avatar-file">{move || if avatar.get().starts_with("data:") { "Update photo" } else { "Set your photo" }}</label>
                     {move || avatar.get().starts_with("data:").then(|| view! {
                         <button class="ghost" on:click=move |_| {
                             set("nocturne.rust.avatar", "");
                             set_avatar.set(String::new());
-                            set_notice.set("Photo removed — back to your generated default.".into());
+                            set_notice.set("Photo removed — back to the Nocturne default image.".into());
                         }>"Remove photo"</button>
                     })}
                     <p class="sub">{move || notice.get()}</p>
@@ -1637,24 +1699,23 @@ fn App() -> impl IntoView {
                 let secret_json = get("nocturne.rust.identity").unwrap_or_default();
                 Some(view! {
                     <div class="msg-menu-backdrop" on:click=move |_| set_selected_msg.set(None)>
-                        <div class="msg-menu" style=move || {
+                        <div class="msg-menu-wrap" style=move || {
                             let (x, y) = msg_menu_pos.get();
                             let w = web_sys::window().map(|w| w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(400.0) as i32).unwrap_or(400);
                             let h = web_sys::window().map(|w| w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(700.0) as i32).unwrap_or(700);
-                            let left = (x - 200).clamp(8, (w - 236).max(8));
-                            if y > h / 2 { format!("left:{left}px;bottom:{}px", (h - y + 8).max(8)) }
-                            else { format!("left:{left}px;top:{}px", y + 8) }
+                            let left = (x - 220).clamp(8, (w - 268).max(8));
+                            if y > h / 2 { format!("left:{left}px;bottom:{}px", (h - y + 8).clamp(8, (h - 420).max(8))) }
+                            else { format!("left:{left}px;top:{}px", (y + 8).min((h - 420).max(8))) }
                         } on:click=move |ev| ev.stop_propagation()>
-                            <div style="display:flex;align-items:center"><h3>"Message"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_selected_msg.set(None)>"✕"</button></div>
-                            <div style="display:flex;gap:2px;justify-content:space-between;font-size:22px;margin:6px 0;width:100%">
-                                {["❤️","😂","😮","😢","🙏","🔥"].iter().map(|e| {
+                            <div class="reaction-pill">
+                                {["👍","❤️","😂","😮","😢","🙏","🎉"].iter().map(|e| {
                                     let e = e.to_string();
                                     let msg_id = msg.id.clone();
                                     let bundle = contact.bundle.clone();
                                     let can_send_note_to_self = contact.note_to_self;
                                     let can_send_group_name = contact.group_name.clone();
                                     let secret_json = secret_json.clone();
-                                    view! { <button class="ghost" style="border:0;font-size:22px;padding:2px;min-width:0" on:click=move |_| {
+                                    view! { <button class="reaction-btn" on:click=move |_| {
                                         let emoji = e.clone();
                                         set_contacts.update(|list| {
                                             if let Some(c) = list.get_mut(active.get_untracked()) {
@@ -1676,18 +1737,47 @@ fn App() -> impl IntoView {
                                     }>{e.clone()}</button> }
                                 }).collect_view()}
                             </div>
-                            <button class="ghost" style="width:100%" on:click={
+                            <div class="msg-menu-card">
+                            <button class="msg-menu-row" on:click={
                                 let text = msg.text.clone();
-                                move |_| { set_reply_quote.set(text.clone()); set_selected_msg.set(None); }
-                            }>"↩ Reply"</button>
-                            <button class="ghost" style="width:100%" on:click={
+                                move |_| { set_reply_quote.set(if text.starts_with("data:image") { "📷 Photo".into() } else { text.clone() }); set_selected_msg.set(None); let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();"); }
+                            }><span class="msg-menu-icon">"↩"</span>"Reply"</button>
+                            <button class="msg-menu-row" on:click={
                                 let text = msg.text.clone();
                                 move |_| { set_forward_text.set(text.clone()); set_selected_msg.set(None); }
-                            }>"↪ Forward"</button>
-                            <h3 style="margin-top:14px">"ℹ️ Info"</h3>
-                            <p class="sub">{if msg.mine { "Sent: " } else { "Received: " }}{fmt_full(msg.ts)}</p>
-                            <p class="sub">"Delivered: "{fmt_full(msg.delivered)}</p>
-                            <p class="sub">"Seen: "{fmt_full(msg.seen)}</p>
+                            }><span class="msg-menu-icon">"↪"</span>"Forward"</button>
+                            <button class="msg-menu-row" on:click={
+                                let text = msg.text.clone();
+                                move |_| {
+                                    if text.starts_with("data:image") {
+                                        set_notice.set("Photos cannot be copied as text.".into());
+                                    } else {
+                                        let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({text:?})"));
+                                        set_notice.set("Copied ✓".into());
+                                    }
+                                    set_selected_msg.set(None);
+                                }
+                            }><span class="msg-menu-icon">"⧉"</span>"Copy"</button>
+                            <button class="msg-menu-row" on:click=move |_| set_show_msg_info.update(|v| *v = !*v)>
+                                <span class="msg-menu-icon">"ℹ️"</span>"Info"</button>
+                            {move || show_msg_info.get().then(|| view! {
+                                <div class="msg-info">
+                                    <p class="sub">{if msg.mine { "Sent: " } else { "Received: " }}{fmt_full(msg.ts)}</p>
+                                    <p class="sub">"Delivered: "{fmt_full(msg.delivered)}</p>
+                                    <p class="sub">"Seen: "{fmt_full(msg.seen)}</p>
+                                </div>
+                            })}
+                            <button class="msg-menu-row danger-row" on:click=move |_| {
+                                set_contacts.update(|list| {
+                                    if let Some(c) = list.get_mut(active.get_untracked()) {
+                                        if idx < c.messages.len() { c.messages.remove(idx); }
+                                    }
+                                    save_contacts(list);
+                                });
+                                set_selected_msg.set(None);
+                                set_notice.set("Message deleted on this device.".into());
+                            }><span class="msg-menu-icon">"🗑"</span>"Delete"</button>
+                            </div>
                         </div>
                     </div>
                 })
@@ -1805,10 +1895,16 @@ fn App() -> impl IntoView {
             // ---------- Bottom bar ----------
             <nav class="tabbar" class:hidden=move || in_chat.get()>
                 <button class="tab" aria-label="Chats" class:on=move || tab.get() == "chats" on:click=move |_| { set_tab.set("chats".into()); set_in_chat.set(false); let _ = js_sys::eval("var e=document.querySelector('.chatlist');if(e)e.scrollTop=0;"); }>
-                    <span class="tabicon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
+                    <span class="tabicon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
+                    <span class="tab-label">"Chats"</span>
                 </button>
-                <button class="tab" aria-label="Profile" class:on=move || tab.get() == "profile" on:click=move |_| { set_tab.set("profile".into()); set_in_chat.set(false); set_profile_page.set("main".into()); let _ = js_sys::eval("requestAnimationFrame(()=>{var e=document.getElementById('profile-scroll');if(e)e.scrollTop=0;});"); }>
-                    <span class="tabicon"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
+                <button class="tab" aria-label="You" class:on=move || tab.get() == "profile" on:click=move |_| { set_tab.set("profile".into()); set_in_chat.set(false); set_profile_page.set("main".into()); let _ = js_sys::eval("requestAnimationFrame(()=>{var e=document.getElementById('profile-scroll');if(e)e.scrollTop=0;});"); }>
+                    <span class="tabicon tab-avatar">{move || {
+                        let a = avatar.get();
+                        let src = if a.starts_with("data:") { a } else { default_avatar("") };
+                        view! { <img src=src alt="" /> }
+                    }}</span>
+                    <span class="tab-label">"You"</span>
                 </button>
             </nav>
         </div>
