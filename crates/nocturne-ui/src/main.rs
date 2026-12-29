@@ -1466,13 +1466,15 @@ fn App() -> impl IntoView {
                                         let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
                                     }
                                 }>{quote}</div> })}
+                                <div class="msg-body">
                                 {match media_payload(&m.text) {
-                                    Some(("audio", src, fwd)) => view! { <span>{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<span class="voice-msg"><span>"🎙"</span><audio controls=true preload="metadata" src=src.to_string()></audio></span></span> }.into_any(),
-                                    Some(("image", src, fwd)) => view! { <span>{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="msg-img" src=src.to_string() alt="Photo" /></span> }.into_any(),
-                                    Some(_) => view! { <span>"📎 Attachment"</span> }.into_any(),
-                                    None => view! { <span>{preview_text(&m.text)}</span> }.into_any(),
+                                    Some(("audio", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<span class="voice-msg"><span>"🎙"</span><audio controls=true preload="metadata" src=src.to_string()></audio></span></span> }.into_any(),
+                                    Some(("image", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="msg-img" src=src.to_string() alt="Photo" /></span> }.into_any(),
+                                    Some(_) => view! { <span class="msg-content">"📎 Attachment"</span> }.into_any(),
+                                    None => view! { <span class="msg-content">{preview_text(&m.text)}</span> }.into_any(),
                                 }}
                                 <span class=tick_class>{fmt_time(m.ts)}{ticks}" 🔒"</span>
+                                </div>
                                 {(!reaction.is_empty()).then(|| view! { <span class="reaction">{reaction}</span> })}
                             </div>
                             </div>
