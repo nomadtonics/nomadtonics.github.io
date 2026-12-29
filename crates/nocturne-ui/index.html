@@ -64,22 +64,59 @@ function checkClipped(){
     }
   }catch(_){}
 }
-// v18 keyboard push (WhatsApp-style): if the reader was at/near
-// the bottom before the keyboard rose, keep the latest message
-// pinned above the composer through the keyboard animation.
-// If they scrolled up reading history, never yank them down.
-var pinBottom=true;
+// v18 keyboard push + v25 unified pin (Popeye: glitches, new msgs
+// under composer/tray after GIF tray). ONE pin tracker for keyboard,
+// tray, composer growth, new messages and async media loads:
+// pinBottom = reader is at/near bottom; while true, any layout
+// change that grows content or shrinks the visible area re-pins the
+// latest message above composer/tray. Scrolled-up readers are
+// never yanked. Programmatic pins don't clear pinBottom.
+var pinBottom=true,pinGuardUntil=0;
+function msgsEl(){return document.getElementById('msgs');}
+function distBottom(m){return m.scrollHeight-m.scrollTop-m.clientHeight;}
 document.addEventListener('scroll',function(e){
-  var m=document.getElementById('msgs');
-  if(m&&e.target===m&&!document.documentElement.classList.contains('kb-open')){
-    pinBottom=(m.scrollHeight-m.scrollTop-m.clientHeight)<280;
-  }
+  var m=msgsEl();
+  if(m&&e.target===m&&Date.now()>pinGuardUntil){pinBottom=distBottom(m)<280;}
 },true);
 function scrollMsgsBottom(){
-  var m=document.getElementById('msgs');
-  if(m&&pinBottom){m.scrollTop=m.scrollHeight;}
+  var m=msgsEl();
+  if(m&&pinBottom){pinGuardUntil=Date.now()+120;m.scrollTop=m.scrollHeight;}
 }
-function pinSoon(){[0,60,180,380,650].forEach(function(t){setTimeout(scrollMsgsBottom,t);});}
+function pinSoon(){[0,60,180,380].forEach(function(t){setTimeout(scrollMsgsBottom,t);});}
+window.__nocturnePinSoon=pinSoon;
+window.__nocturnePinForce=function(){pinBottom=true;pinSoon();};
+// Tray open/close, new message nodes, reply card, voice bar:
+// any DOM change inside the chat re-pins if reader was at bottom.
+try{
+  var mo=new MutationObserver(function(muts){
+    for(var i=0;i<muts.length;i++){
+      var t=muts[i].target;
+      if(t&&t.closest&&(t.closest('#msgs')||t.closest('#composer')||t.classList&&t.classList.contains('chat-screen'))){pinSoon();return;}
+    }
+  });
+  mo.observe(document.body,{childList:true,subtree:true});
+}catch(_){}
+// Async media (GIF/sticker/photo/voice) grows height after insert.
+document.addEventListener('load',function(e){
+  if(e.target&&e.target.closest&&e.target.closest('#msgs'))pinSoon();
+},true);
+// Composer/tray resize (multiline growth, tray height).
+try{
+  var ro=new ResizeObserver(function(){pinSoon();});
+  var watched=new WeakSet();
+  setInterval(function(){
+    ['composer'].forEach(function(id){var el=document.getElementById(id);if(el&&!watched.has(el)){watched.add(el);ro.observe(el);}});
+    var tray=document.querySelector('.tray');if(tray&&!watched.has(tray)){watched.add(tray);ro.observe(tray);}
+  },800);
+}catch(_){}
+// Voice hold: iOS magnifier/callout + text selection while holding
+// mic. Kill context menu/selection start in composer & voice UI.
+document.addEventListener('contextmenu',function(e){
+  if(e.target&&e.target.closest&&e.target.closest('#composer,.voice-row,.tray'))e.preventDefault();
+},true);
+document.addEventListener('selectstart',function(e){
+  if(e.target&&e.target.closest&&e.target.closest('#composer,.voice-row'))e.preventDefault();
+},true);
 function setH(){
   try{
     var vv=window.visualViewport,st=document.documentElement.style,kb=kbOpen();
@@ -101,7 +138,7 @@ setH();
 if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}
 window.addEventListener('resize',setH);
 window.addEventListener('orientationchange',function(){baseH=0;setTimeout(setH,300);setTimeout(setH,700);});
-document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){var m=document.getElementById('msgs');if(m)pinBottom=(m.scrollHeight-m.scrollTop-m.clientHeight)<280;pinSoon();}setTimeout(setH,50);setTimeout(setH,350);setTimeout(setH,650);});
+document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){pinSoon();}setTimeout(setH,50);setTimeout(setH,350);setTimeout(setH,650);});
 document.addEventListener('focusout',function(){setTimeout(setH,50);setTimeout(setH,350);});
 document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(setH,100);});
 var __clipTries=0;var __clipTimer=setInterval(function(){__clipTries++;checkClipped();if(clippedLatch||__clipTries>=8)clearInterval(__clipTimer);},1500);

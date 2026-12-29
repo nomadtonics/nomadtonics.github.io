@@ -69,6 +69,12 @@ struct ChatMsg {
     pending: bool,
     #[serde(default)]
     failed: bool,
+    /// Per-message expiry (ms epoch, 0 = never). Stamped at
+    /// send/receive from the timer in force for THAT message, so
+    /// later timer changes or profile syncs can never make a
+    /// message immortal or shorten its life (v25 timer fix).
+    #[serde(default)]
+    expire_at: f64,
 }
 
 fn new_msg_id() -> String {
@@ -322,6 +328,13 @@ fn timer_label(secs: u64) -> &'static str {
     match secs { 300 => "5 min", 3600 => "1 hour", 86400 => "1 day", 604800 => "1 week", _ => "off" }
 }
 
+fn expire_at_for(ts: f64, secs: u64, from: f64) -> f64 {
+    if secs > 0 && ts >= from { ts + secs as f64 * 1000.0 } else { 0.0 }
+}
+fn msg_expired(m: &ChatMsg, c: &Contact, now: f64) -> bool {
+    if m.expire_at > 0.0 { now >= m.expire_at }
+    else { message_expired(m.ts, c.disappear_from, c.disappear_secs, now) }
+}
 fn default_disappear() -> u64 {
     get("nocturne.rust.default_disappear").and_then(|v| v.parse().ok()).unwrap_or(0)
 }
@@ -520,7 +533,7 @@ async fn restore_history(identity: &Identity, set_contacts: WriteSignal<Vec<Cont
                         let now = now_ms();
                         for c in list.iter_mut() {
                             let (secs, from) = (c.disappear_secs, c.disappear_from);
-                            c.messages.retain(|m| !message_expired(m.ts, from, secs, now));
+                            c.messages.retain(|m| !(if m.expire_at > 0.0 { now >= m.expire_at } else { message_expired(m.ts, from, secs, now) }));
                             c.unread = 0;
                         }
                         save_contacts(&list);
@@ -720,7 +733,7 @@ fn App() -> impl IntoView {
         let now = now_ms();
         for c in list.iter_mut() {
             let (secs, from) = (c.disappear_secs, c.disappear_from);
-            c.messages.retain(|m| !message_expired(m.ts, from, secs, now));
+            c.messages.retain(|m| !(if m.expire_at > 0.0 { now >= m.expire_at } else { message_expired(m.ts, from, secs, now) }));
         }
         save_contacts(&list);
         list
@@ -878,16 +891,14 @@ fn App() -> impl IntoView {
                 // relay fetch. Only touch the signal when something
                 // actually expires (no 4s rebuild/flicker).
                 let sweep_needed = contacts.get_untracked().iter().any(|c| {
-                    c.messages.iter().any(|m| {
-                        message_expired(m.ts, c.disappear_from, c.disappear_secs, now_ms())
-                    })
+                    c.messages.iter().any(|m| msg_expired(m, c, now_ms()))
                 });
                 if sweep_needed {
                     set_contacts.update(|list| {
                         let now = now_ms();
                         for c in list.iter_mut() {
                             let (secs, from) = (c.disappear_secs, c.disappear_from);
-                            c.messages.retain(|m| !message_expired(m.ts, from, secs, now));
+                            c.messages.retain(|m| !(if m.expire_at > 0.0 { now >= m.expire_at } else { message_expired(m.ts, from, secs, now) }));
                         }
                         save_contacts(list);
                     });
@@ -1109,7 +1120,8 @@ fn App() -> impl IntoView {
             // Optimistic bubble immediately; network work happens
             // behind it. On failure the bubble is removed and the
             // draft restored, so a message is never silently lost.
-            let optimistic = ChatMsg { text: text.clone(), mine: true, ts: now_ms(), id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: !contact.note_to_self, failed: false };
+            let send_ts = now_ms();
+            let optimistic = ChatMsg { expire_at: expire_at_for(send_ts, contact.disappear_secs, contact.disappear_from), text: text.clone(), mine: true, ts: send_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: !contact.note_to_self, failed: false };
             {
                 let mid2 = mid.clone();
                 set_contacts.update(|list| {
@@ -1125,6 +1137,8 @@ fn App() -> impl IntoView {
                     save_contacts(list);
                 });
             }
+            // Own send always lands pinned above composer/tray.
+            let _ = js_sys::eval("if(window.__nocturnePinForce)window.__nocturnePinForce();");
             if contact.note_to_self {
                 return;
             }
@@ -2151,7 +2165,7 @@ fn App() -> impl IntoView {
                                             let secs = js_sys::eval("window.__nvoiceMode='preview';if(window.__nrec&&window.__nrec.state==='recording')window.__nrec.stop();Math.round((Date.now()-(window.__nrecStart||Date.now()))/1000)")
                                                 .ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
                                             set_voice_secs.set(secs as u32);
-                                        }>"⏹"</button>
+                                        }><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/></svg></button>
                                     <button class="voice-cancel" on:click=move |_| {
                                         set_voice_state.set("idle".into()); set_recording.set(false);
                                         let _ = js_sys::eval("window.__nvoiceMode='discard';if(window.__nrec&&window.__nrec.state==='recording')window.__nrec.stop();");
@@ -2765,13 +2779,14 @@ fn App() -> impl IntoView {
                                     let secret = get("nocturne.rust.identity").unwrap_or_default();
                                     let bundle = bundle.clone();
                                     let fwd = format!("↪ Forwarded\n{}", text);
-                                    let payload = serde_json::json!({"mid": new_msg_id(), "text": fwd, "reply_to": "", "sent_ts": now_ms()}).to_string();
+                                    let (f_secs, f_from) = contacts.get_untracked().get(i).map(|c| (c.disappear_secs, c.disappear_from)).unwrap_or((0, 0.0));
+                                    let payload = serde_json::json!({"mid": new_msg_id(), "text": fwd, "reply_to": "", "sent_ts": now_ms(), "timer_secs": f_secs, "timer_from": f_from}).to_string();
                                     spawn_local(async move {
                                         if let Ok(id) = Identity::import_secret(&secret) { send_one_notify(&id, &bundle, &payload, "", false).await; }
                                     });
                                     set_contacts.update(|list| {
                                         if let Some(c) = list.get_mut(i) {
-                                            c.messages.push(ChatMsg { text: fwd, mine: true, ts: now_ms(), id: new_msg_id(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false });
+                                            let f_ts = now_ms(); c.messages.push(ChatMsg { expire_at: expire_at_for(f_ts, c.disappear_secs, c.disappear_from), text: fwd, mine: true, ts: f_ts, id: new_msg_id(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false });
                                         }
                                         save_contacts(list);
                                     });
@@ -3070,10 +3085,13 @@ fn handle_incoming(
                         if c.bundle.identity_id == sid && c.group_name.is_none() {
                             c.avatar = av.clone();
                             if !new_name.is_empty() { c.name_override = new_name.clone(); }
-                            if let Some(secs) = t_secs {
-                                c.disappear_secs = secs;
-                                c.disappear_from = t_from;
-                            }
+                            // v25: profile sync no longer overwrites the
+                            // disappearing timer. It carried the SENDER's
+                            // timer for this chat, so a peer with timer
+                            // off silently cancelled a 1-hour timer set
+                            // on this side. Timer changes travel only in
+                            // explicit timer payloads.
+                            let _ = (t_secs, t_from);
                         }
                     }
                     save_contacts(list);
@@ -3092,7 +3110,7 @@ fn handle_incoming(
                         } else {
                             c.group_name.as_deref() == Some(gname.as_str())
                         };
-                        if hit {
+                        if hit && from >= c.disappear_from {
                             c.disappear_secs = secs;
                             c.disappear_from = from;
                         }
@@ -3165,11 +3183,11 @@ fn handle_incoming(
             set_contacts.update(|list| {
                 if let Some(c) = list.iter_mut().find(|c| c.group_name.as_deref() == Some(&gname)) {
                     if let Some((secs, from)) = msg_timer { c.disappear_secs = secs; c.disappear_from = from; }
-                    c.messages.push(ChatMsg { text: display, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false });
+                    c.messages.push(ChatMsg { expire_at: msg_timer.map(|(secs, from)| expire_at_for(sent_ts, secs, from)).unwrap_or(0.0), text: display, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false });
                     if !group_open { c.unread += 1; }
                 } else {
                     list.push(Contact {
-                        bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false }],
+                        bundle: sender.clone(), messages: vec![ChatMsg { expire_at: msg_timer.map(|(secs, from)| expire_at_for(sent_ts, secs, from)).unwrap_or(0.0), text: display, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false }],
                         unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false, wallpaper: String::new(), typing_until: 0.0,
                     });
                 }
@@ -3203,12 +3221,12 @@ fn handle_incoming(
                 .find(|c| c.bundle.identity_id == sender.identity_id)
             {
                 if let Some((secs, from)) = msg_timer { c.disappear_secs = secs; c.disappear_from = from; }
-                c.messages.push(ChatMsg { text, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: false, failed: false });
+                c.messages.push(ChatMsg { expire_at: msg_timer.map(|(secs, from)| expire_at_for(sent_ts, secs, from)).unwrap_or(0.0), text, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: false, failed: false });
                 if !open_now { c.unread += 1; }
             } else {
                 list.push(Contact {
                     bundle: sender,
-                    messages: vec![ChatMsg { text, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: false, failed: false }],
+                    messages: vec![ChatMsg { expire_at: msg_timer.map(|(secs, from)| expire_at_for(sent_ts, secs, from)).unwrap_or(0.0), text, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: reply_to.clone(), pending: false, failed: false }],
                     unread: 1,
                     group_name: None,
                     members: vec![],

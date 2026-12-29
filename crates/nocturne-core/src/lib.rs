@@ -1058,5 +1058,12 @@ mod tests {
         assert!(!message_expired(set_at + 1000.0, set_at, 0, set_at + 10_000_000.0));
         // Default timer (set_at = 0): expires from send time.
         assert!(message_expired(5000.0, 0.0, 300, 305_000.0));
+        // EVERY timer option (v25 audit): alive 1s before, gone at.
+        for secs in [300u64, 3600, 86400, 604800] {
+            let sent = set_at + 1000.0;
+            assert!(!message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0 - 1000.0), "{secs} early");
+            assert!(message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0), "{secs} at");
+            assert!(message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0 + 86_400_000.0), "{secs} late/reopen");
+        }
     }
 }
