@@ -1427,10 +1427,10 @@ fn App() -> impl IntoView {
                         "#);
                     } />
                 <div id="composer" class:hidden=move || contacts.get().is_empty()>
-                    <button class="glass-btn attach-btn" aria-label="Attach photo"
+                    <div class="composer-pill">
+                    <button class="composer-plus" aria-label="Attach"
                         on:pointerdown=move |ev| ev.prevent_default()
                         on:click=move |_| set_show_attach.update(|v| *v = !*v)>"＋"</button>
-                    <div class="composer-pill">
                     <textarea id="composer-input" rows="1" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="true" name="nocturne-message"
                         prop:placeholder=move || contacts.get().get(active.get()).map(|c| {
                             if c.note_to_self { "Message yourself".to_string() }
@@ -1479,7 +1479,7 @@ fn App() -> impl IntoView {
                                         let _ = js_sys::eval("if(window.__nrec){window.__nrec.stop();}");
                                     } else {
                                         set_recording.set(true);
-                                        set_notice.set("Recording… tap 🎙 again to send (max 60s)".into());
+                                        set_notice.set("Recording… tap the mic again to send (max 60s)".into());
                                         let _ = js_sys::eval(r#"
                                           (async()=>{try{
                                             const stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -1490,8 +1490,11 @@ fn App() -> impl IntoView {
                                           }catch(err){}})();
                                         "#);
                                     }
-                                }>{move || if recording.get() { "⏹" } else { "🎙" }}</button>
-                            <label class="composer-cam" for="attach-photos" aria-label="Send a photo">"📷"</label>
+                                }>{move || if recording.get() {
+                                    view! { <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg> }.into_any()
+                                } else {
+                                    view! { <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg> }.into_any()
+                                }}</button>
                             </span>
                         }.into_any()
                     } else {

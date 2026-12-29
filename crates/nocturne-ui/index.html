@@ -35,7 +35,17 @@ try{standalone=(window.navigator&&window.navigator.standalone===true)||(window.m
 // composer still lands below the exposed viewport, latch a fallback
 // to visualViewport height so they are always visible (larger gap,
 // never gone).
-function kbOpen(){var vv=window.visualViewport;return !!(vv&&vv.height<window.innerHeight*0.85);}
+// v13: iOS shrinks window.innerHeight together with visualViewport
+// when the keyboard opens, so comparing the two never detected the
+// keyboard on Popeye's iPhone: the app stayed 100vh and iOS panned
+// the whole page up to the composer, pushing the top bar (back +
+// identity) off-screen while typing. Compare against the tallest
+// visualViewport seen with the keyboard closed instead.
+var baseH=(window.visualViewport?window.visualViewport.height:window.innerHeight)||0;
+function kbOpen(){var vv=window.visualViewport;if(!vv)return false;
+  var ae=document.activeElement;
+  if(!(ae&&ae.id==='composer-input')&&vv.height>baseH)baseH=vv.height;
+  return baseH>0&&vv.height<baseH*0.85;}
 function checkClipped(){
   try{
     if(!standalone||clippedLatch||kbOpen())return;
@@ -73,7 +83,7 @@ function setH(){
 setH();
 if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}
 window.addEventListener('resize',setH);
-window.addEventListener('orientationchange',function(){setTimeout(setH,300);});
+window.addEventListener('orientationchange',function(){baseH=0;setTimeout(setH,300);setTimeout(setH,700);});
 document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){e.target.setAttribute('autocorrect','on');e.target.setAttribute('autocomplete','off');}setTimeout(setH,50);setTimeout(setH,350);});
 document.addEventListener('focusout',function(){setTimeout(setH,50);setTimeout(setH,350);});
 document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(setH,100);});
