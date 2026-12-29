@@ -1,4 +1,4 @@
-# GIF search in Nocturne (v23)
+# GIF & sticker search in Nocturne (v24)
 
 The sticker/GIF tray can search a real GIF library through a free
 third-party API — Tenor (Google) or Giphy. The API key lives only
@@ -8,14 +8,17 @@ relay (`/api/gif/media`, provider hosts only, size-capped), and the
 chosen GIF is embedded in the end-to-end encrypted message like a
 photo — no hotlinking, the provider never sees who you sent it to.
 
-Without a key, the tray still works: built-in GIFs + Upload GIF.
+Without a key, the tray shows a graceful not-set-up state —
+Create sticker, recents, favourites and Upload GIF still work.
 
-With a **Giphy** key, sticker search/chips in the tray also pull
-Giphy Stickers (transparent, animated) alongside the local packs;
+Since v24 the tray is provider-only: the local sticker packs and
+built-in GIFs were removed. With a **Giphy** key the sticker tab
+shows Giphy Stickers trending by default, with search/chips;
 tapping one downloads it through the relay and sends it encrypted
-as a sticker. The tray shows the required "Powered by GIPHY"
+as a sticker. Create sticker, recents, favourites and Upload GIF
+(your own) remain. The tray shows the required "Powered by GIPHY"
 attribution whenever provider results are on screen. Tenor has no
-sticker API, so sticker search stays local-only with a Tenor key.
+sticker API, so the sticker tab needs a Giphy key.
 
 ## Option A — Tenor (recommended, generous free quota)
 
