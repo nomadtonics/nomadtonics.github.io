@@ -602,3 +602,21 @@ button.ghost{background:var(--panel);border:0}
 .screen.scroll .topbar{background:rgba(0,0,0,.72)}
 .app.theme-light .screen.scroll .topbar{background:rgba(242,242,247,.85)}
 h2,h3{letter-spacing:-.02em}
+
+/* v11 (29 Dec 2026): voice messages, in-chat search, typing, wallpapers */
+.composer-mic{flex:none;width:40px;height:40px;min-height:40px;display:grid;place-items:center;font-size:19px;background:transparent;border:0;box-shadow:none;color:var(--text);padding:0;border-radius:50%}
+.composer-mic.recording{background:rgba(255,59,48,.18);animation:recpulse 1.2s ease-in-out infinite}
+@keyframes recpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+.voice-msg{display:flex;align-items:center;gap:8px}
+.voice-msg audio{height:36px;max-width:220px}
+.chat-search-bar{display:flex;align-items:center;gap:6px;padding:8px 12px;background:rgba(28,28,30,.85);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.app.theme-light .chat-search-bar{background:rgba(242,242,247,.9)}
+.chat-search-bar input{flex:1;border-radius:10px;padding:9px 12px}
+.chat-search-bar .ghost{min-height:38px;padding:6px 10px}
+.wallpaper-swatch{min-height:40px}
+.wallpaper-swatch[data-wp="midnight"]{background:linear-gradient(180deg,#1b2450,#0b1026);color:#fff}
+.wallpaper-swatch[data-wp="violet"]{background:linear-gradient(180deg,#4c2a85,#241445);color:#fff}
+.wallpaper-swatch[data-wp="forest"]{background:linear-gradient(180deg,#175c3a,#0c2418);color:#fff}
+.wallpaper-swatch[data-wp="ember"]{background:linear-gradient(180deg,#7a3a12,#2a1408);color:#fff}
+.wallpaper-swatch[data-wp="ocean"]{background:linear-gradient(180deg,#0f4a63,#08222e);color:#fff}
+.msg.flash{outline:2px solid var(--accent);outline-offset:2px}
