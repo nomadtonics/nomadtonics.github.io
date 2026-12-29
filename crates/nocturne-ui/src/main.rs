@@ -20,6 +20,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
 
+mod stickers;
+
 const RELAY: &str = "https://nocturne-hv4p.onrender.com";
 
 /// Relay base URL: same-origin when served by the relay itself
@@ -126,27 +128,37 @@ fn media_payload(text: &str) -> Option<(&'static str, &str, bool)> {
         Some(rest) => (rest, true),
         None => (text, false),
     };
-    if body.starts_with("data:audio") { Some(("audio", body, forwarded)) }
+    // Group messages are stored "Name: <payload>".
+    let body = match body.split_once(": ") {
+        Some((name, rest)) if name.len() <= 40
+            && (rest.starts_with("sticker:") || rest.starts_with("gif:") || rest.starts_with("data:")) => rest,
+        _ => body,
+    };
+    if let Some(src) = body.strip_prefix("sticker:") { Some(("sticker", src, forwarded)) }
+    else if let Some(src) = body.strip_prefix("gif:") { Some(("gif", src, forwarded)) }
+    else if body.starts_with("data:audio") { Some(("audio", body, forwarded)) }
+    else if body.starts_with("data:image/gif") { Some(("gif", body, forwarded)) }
     else if body.starts_with("data:image") { Some(("image", body, forwarded)) }
     else if body.starts_with("data:") { Some(("file", body, forwarded)) }
     else { None }
 }
 fn preview_text(text: &str) -> String {
     if let Some((kind, _, forwarded)) = media_payload(text) {
-        let label = match kind { "audio" => "🎙 Voice message", "image" => "📷 Photo", _ => "📎 Attachment" };
+        let label = match kind { "audio" => "🎙 Voice message", "image" => "📷 Photo", "sticker" => "🎴 Sticker", "gif" => "🎞 GIF", _ => "📎 Attachment" };
         return if forwarded { format!("↪ Forwarded · {label}") } else { label.to_string() };
     }
     // Legacy/embedded data URI inside otherwise normal text: cut it.
     if let Some(i) = text.find("data:").filter(|&i| text[i..].contains(";base64,")) {
         let head = text[..i].trim_end();
         let label = if text[i..].starts_with("data:audio") { "🎙 Voice message" }
+            else if text[i..].starts_with("data:image/gif") { "🎞 GIF" }
             else if text[i..].starts_with("data:image") { "📷 Photo" } else { "📎 Attachment" };
         return if head.is_empty() { label.to_string() } else { format!("{head} {label}") };
     }
     text.to_string()
 }
 fn searchable_text(text: &str) -> Option<String> {
-    if media_payload(text).is_some() || text.contains(";base64,") { None } else { Some(text.to_lowercase()) }
+    if media_payload(text).is_some() || text.contains(";base64,") || text.contains("sticker:data:") || text.contains("gif:data:") { None } else { Some(text.to_lowercase()) }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -662,7 +674,9 @@ fn App() -> impl IntoView {
     // v21 Signal-style voice: idle | holding | locked | preview
     let (voice_state, set_voice_state) = signal("idle".to_string());
     let (voice_secs, set_voice_secs) = signal(0u32);
-    let (show_emoji, set_show_emoji) = signal(false);
+    let (show_stickers, set_show_stickers) = signal(false);
+    let (sticker_pack, set_sticker_pack) = signal(0usize);
+    let (show_gifs, set_show_gifs) = signal(false);
     let (mic_touch, set_mic_touch) = signal((0.0f64, 0.0f64, 0.0f64));
     let (show_chat_search, set_show_chat_search) = signal(false);
     let (chat_search, set_chat_search) = signal(String::new());
@@ -977,7 +991,7 @@ fn App() -> impl IntoView {
             }
             // Guard against double-tap / Enter+click duplicates.
             let (last_text, last_ts) = sending_guard.get_untracked();
-            if last_text == text && now_ms() - last_ts < 900.0 {
+            if media_payload(&text).is_none() && last_text == text && now_ms() - last_ts < 900.0 {
                 return;
             }
             set_sending_guard.set((text.clone(), now_ms()));
@@ -1023,7 +1037,7 @@ fn App() -> impl IntoView {
                         }
                         save_contacts(list);
                     });
-                    if draft.get_untracked().is_empty() {
+                    if draft.get_untracked().is_empty() && media_payload(&text).is_none() {
                         set_draft.set(text.clone());
                         let t = text.replace('\\', "\\\\").replace('`', "\\`").replace('$', "\\$");
                         let _ = js_sys::eval(&format!("var e=document.getElementById('composer-input');if(e)e.textContent=`{t}`;"));
@@ -1418,7 +1432,15 @@ fn App() -> impl IntoView {
                             let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
                             view! {
                             <div class="msg-row" style="width:100%;display:flex"
+                                on:contextmenu=move |ev| {
+                                    // Desktop/browser: right-click = long-press options.
+                                    ev.prevent_default(); ev.stop_propagation();
+                                    set_msg_menu_pos.set((ev.client_x(), ev.client_y()));
+                                    set_show_msg_info.set(false);
+                                    set_selected_msg.set(Some(idx));
+                                }
                                 on:pointerdown=move |ev| {
+                                    if ev.button() != 0 { return; }
                                     set_row_touch.set((ev.client_x() as f64, ev.client_y() as f64));
                                     set_press_ts.set(now_ms());
                                     set_press_pos.set((ev.client_x(), ev.client_y()));
@@ -1463,10 +1485,13 @@ fn App() -> impl IntoView {
                                         let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();");
                                     }
                                 }>
-                            <div id=format!("msg-{idx}") class=if m.mine { "msg me" } else { "msg them" }
+                            <div id=format!("msg-{idx}") class={
+                                    let kind = media_payload(&m.text).map(|(k, _, _)| k).unwrap_or("");
+                                    format!("msg {} {}", if m.mine { "me" } else { "them" },
+                                        if kind == "sticker" { "sticker-msg" } else if kind == "gif" { "gif-msg" } else { "" })
+                                }
                                 class:new=move || idx + 1 == contacts.get_untracked().get(active.get_untracked()).map(|c| c.messages.len()).unwrap_or(0)
                                 on:contextmenu=move |ev| { ev.prevent_default(); }>
-                                <button class="msg-dots" aria-label="Message options" on:click=move |ev| { ev.stop_propagation(); set_msg_menu_pos.set((ev.client_x(), ev.client_y())); set_show_msg_info.set(false); set_selected_msg.set(Some(idx)); }>"⋮"</button>
                                 {(!quote.is_empty()).then(|| view! { <div class="quote" on:click=move |_| {
                                     if let Some(t) = quote_target {
                                         let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
@@ -1476,6 +1501,8 @@ fn App() -> impl IntoView {
                                 {match media_payload(&m.text) {
                                     Some(("audio", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<span class="voice-msg"><span>"🎙"</span><audio controls=true preload="metadata" src=src.to_string()></audio></span></span> }.into_any(),
                                     Some(("image", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="msg-img" src=src.to_string() alt="Photo" /></span> }.into_any(),
+                                    Some(("sticker", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="sticker-img" src=src.to_string() alt="Sticker" /></span> }.into_any(),
+                                    Some(("gif", src, fwd)) => view! { <span class="msg-content gif-wrap">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="gif-img" src=src.to_string() alt="GIF" /><span class="gif-badge">"GIF"</span></span> }.into_any(),
                                     Some(_) => view! { <span class="msg-content">"📎 Attachment"</span> }.into_any(),
                                     None => view! { <span class="msg-content">{preview_text(&m.text)}</span> }.into_any(),
                                 }}
@@ -1498,18 +1525,69 @@ fn App() -> impl IntoView {
                         <button class="attach-row" on:click=move |_| { set_show_attach.set(false); pick_photo(false); }>
                             <span class="attach-icon">"🖼️"</span>"Photos"
                         </button>
+                        <button class="attach-row" on:click=move |_| { set_show_attach.set(false); set_show_stickers.set(false); set_show_gifs.set(true); }>
+                            <span class="attach-icon">"🎞"</span>"GIF"
+                        </button>
                     </div>
                 })}
-                {move || show_emoji.get().then(|| view! {
-                    <div class="emoji-menu">
-                        {["😀","😂","❤️","👍","🙏","🎉","😮","😢","🔥","👏","🤔","😴"].into_iter().map(|e| view! {
-                            <button class="emoji-btn" on:pointerdown=move |ev| ev.prevent_default()
-                                on:click=move |_| {
-                                    let cur = draft.get_untracked();
-                                    set_draft.set(format!("{cur}{e}")); set_show_emoji.set(false);
-                                    let _ = js_sys::eval(&format!("var el=document.getElementById('composer-input');if(el){{el.focus();document.execCommand('insertText',false,'{e}');}}"));
-                                }>{e}</button>
-                        }).collect_view()}
+                {move || show_stickers.get().then(|| view! {
+                    <div class="picker-panel">
+                        <div class="picker-tabs">
+                            {stickers::PACKS.iter().enumerate().map(|(pi, (name, _))| view! {
+                                <button class="picker-tab" class:active=move || sticker_pack.get() == pi
+                                    on:pointerdown=move |ev| ev.prevent_default()
+                                    on:click=move |_| set_sticker_pack.set(pi)>{*name}</button>
+                            }).collect_view()}
+                            <button class="picker-close" aria-label="Close stickers"
+                                on:pointerdown=move |ev| ev.prevent_default()
+                                on:click=move |_| set_show_stickers.set(false)>"✕"</button>
+                        </div>
+                        <div class="sticker-grid">
+                            {move || stickers::PACKS[sticker_pack.get().min(stickers::PACKS.len() - 1)].1.iter().map(|st| {
+                                let payload = stickers::sticker_payload(st);
+                                view! {
+                                    <button class="sticker-btn" aria-label=st.name title=st.name
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| {
+                                            set_show_stickers.set(false);
+                                            set_draft.set(payload.clone());
+                                            send_store.with_value(|send| send());
+                                        }>
+                                        <img src=stickers::sticker_preview(st) alt=st.name />
+                                        <span>{st.name}</span>
+                                    </button>
+                                }
+                            }).collect_view()}
+                        </div>
+                    </div>
+                })}
+                {move || show_gifs.get().then(|| view! {
+                    <div class="picker-panel">
+                        <div class="picker-tabs">
+                            <span class="picker-title">"🎞 GIFs"</span>
+                            <button class="picker-tab" on:pointerdown=move |ev| ev.prevent_default()
+                                on:click=move |_| { set_show_gifs.set(false); pick_gif(); }>"⬆ Upload GIF"</button>
+                            <button class="picker-close" aria-label="Close GIFs"
+                                on:pointerdown=move |ev| ev.prevent_default()
+                                on:click=move |_| set_show_gifs.set(false)>"✕"</button>
+                        </div>
+                        <div class="gif-grid">
+                            {stickers::GIFS.iter().map(|(name, payload)| {
+                                let payload = payload.to_string();
+                                view! {
+                                    <button class="gif-btn" aria-label=*name title=*name
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| {
+                                            set_show_gifs.set(false);
+                                            set_draft.set(payload.clone());
+                                            send_store.with_value(|send| send());
+                                        }>
+                                        <img src=stickers::gif_preview(&payload).to_string() alt=*name />
+                                        <span>{*name}</span>
+                                    </button>
+                                }
+                            }).collect_view()}
+                        </div>
                     </div>
                 })}
                 <div id="composer" class:hidden=move || contacts.get().is_empty()
@@ -1662,9 +1740,9 @@ fn App() -> impl IntoView {
                         }></div>
                             {move || draft.get().trim().is_empty().then(|| view! {
                                 <span class="composer-icons">
-                                <button class="composer-icon-btn" aria-label="Emoji"
+                                <button class="composer-icon-btn" aria-label="Stickers"
                                     on:pointerdown=move |ev| ev.prevent_default()
-                                    on:click=move |_| set_show_emoji.update(|v| *v = !*v)>
+                                    on:click=move |_| { set_show_gifs.set(false); set_show_stickers.update(|v| *v = !*v); }>
                                     <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M3.5 15.5c4 0 5-1 5-5"/></svg>
                                 </button>
                                 <button class="composer-icon-btn" aria-label="Camera"
@@ -2660,6 +2738,23 @@ fn pick_photo(camera: bool) {
         img.src=URL.createObjectURL(f);}};
       i.click();
     "#));
+}
+
+/// Upload own GIF (≤900 KB so the encrypted envelope stays well
+/// inside relay body/queue caps), sent as a `gif:` payload.
+fn pick_gif() {
+    let _ = js_sys::eval(r#"
+      const i=document.createElement('input');i.type='file';i.accept='image/gif';
+      i.style.display='none';document.body.appendChild(i);
+      i.onchange=()=>{const f=i.files[0];i.remove();if(!f)return;
+        if(f.size>900000){alert('That GIF is over 900 KB — pick a smaller one.');return;}
+        const r=new FileReader();r.onload=()=>{
+          const e=document.getElementById('composer-input');
+          if(e){e.textContent='gif:'+r.result;e.dispatchEvent(new Event('input',{bubbles:true}));
+          const b=document.querySelector('.send-btn.text-send');if(b)b.click();}};
+        r.readAsDataURL(f);};
+      i.click();
+    "#);
 }
 
 fn pick_avatar() {
