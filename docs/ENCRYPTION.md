@@ -52,3 +52,32 @@ from one codebase. Layout is responsive: two-pane on desktop,
 single-pane with full-screen chat on phones, safe-area aware.
 Build: `trunk build --release` in `crates/nocturne-ui`, output to
 `app/`, which the Tauri shell and the Axum relay serve.
+
+## v2 hardening (29 Dec 2026)
+
+Audit found the sealed-sender payload was *unauthenticated*: anyone
+holding a public one-time prekey could forge a message claiming any
+sender. Fixed in envelope v2, backward-compatible both ways (old
+clients ignore the new fields; new clients accept legacy v1 as
+unauthenticated during the upgrade window, and reject unsigned v2):
+
+- **Sender authentication** — Ed25519 signature inside the payload
+  over sender/recipient/prekey/ephemeral/KEM-ciphertext/nonce and a
+  hash of the text. Forgery and transplant tests in `nocturne-core`.
+- **Padding** — plaintext padded to size buckets (512B–256KB), so
+  ciphertext length reveals only the bucket.
+- **Contributory DH check** — low-order X25519 points rejected.
+- **History backup v2** — HKDF domain-separated key + AAD; legacy
+  v1 backups still decrypt.
+- **Safety numbers** — Signal-style 12×5-digit number from both
+  identity IDs, shown in chat options with a verified mark.
+
+Still honest limits: identity/prekey secrets are stored unencrypted
+in browser localStorage (next: WebCrypto non-extractable device key
+in IndexedDB — needs an async storage refactor, not rushed);
+Ed25519 bundle signatures are not post-quantum (ML-DSA when the
+crate ecosystem matures); per-message forward secrecy already comes
+from one-time prekeys consumed on receipt, but there is no
+post-compromise healing within a conversation yet — that is the
+real-MLS (OpenMLS) migration, deferred deliberately rather than
+ripped-and-replaced. Unaudited; not for real secrets.

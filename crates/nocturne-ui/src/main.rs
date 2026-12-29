@@ -12,7 +12,7 @@ use gloo_net::websocket::{futures::WebSocket, Message};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nocturne_core::{
-    decrypt_with_prekey, encrypt_to_prekey, message_expired, Envelope, Identity, PrekeyPublic,
+    decrypt_with_prekey_authenticated, encrypt_to_prekey, message_expired, safety_number, Envelope, Identity, PrekeyPublic,
     PrekeySecret, PublicBundle,
 };
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,31 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 const RELAY: &str = "https://nocturne-hv4p.onrender.com";
+
+/// Relay base URL: same-origin when served by the relay itself
+/// (production Render or a local relay for testing), otherwise the
+/// production relay (e.g. the GitHub Pages mirror).
+fn relay() -> String {
+    if let Some(origin) = web_sys::window()
+        .and_then(|w| w.location().origin().ok())
+    {
+        if origin.contains("onrender.com")
+            || origin.contains("127.0.0.1")
+            || origin.contains("localhost")
+        {
+            return origin;
+        }
+    }
+    RELAY.to_string()
+}
+
+fn relay_ws(recipient_id: &str) -> String {
+    let base = relay();
+    let ws_base = base
+        .replacen("https://", "wss://", 1)
+        .replacen("http://", "ws://", 1);
+    format!("{ws_base}/v1/ws/{recipient_id}")
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct ChatMsg {
@@ -111,6 +136,8 @@ struct Contact {
     name_override: String,
     #[serde(default)]
     disappear_from: f64,
+    #[serde(default)]
+    verified: bool,
 }
 
 fn storage() -> Option<web_sys::Storage> {
@@ -326,13 +353,13 @@ async fn publish(identity: &Identity) -> Option<String> {
             for k in excess { secrets.remove(&k); }
         }
         save_prekeys(&secrets);
-        if let Ok(req) = Request::post(&format!("{RELAY}/v1/prekeys")).json(
+        if let Ok(req) = Request::post(&format!("{}/v1/prekeys", relay())).json(
             &serde_json::json!({"identity_id": identity.id(), "prekeys": publics}),
         ) {
             let _ = req.send().await;
         }
     }
-    if let Ok(req) = Request::post(&format!("{RELAY}/v1/bundles")).json(&bundle) {
+    if let Ok(req) = Request::post(&format!("{}/v1/bundles", relay())).json(&bundle) {
         if let Ok(resp) = req.send().await {
             if let Ok(data) = resp.json::<serde_json::Value>().await {
                 return data.get("invite_code").and_then(|v| v.as_str()).map(|c| format!("nocturne-{c}"));
@@ -348,7 +375,7 @@ async fn upload_history(identity: &Identity) {
     if contacts.is_empty() { return; }
     if let Ok(json) = serde_json::to_string(&contacts) {
         let blob = identity.encrypt_history(&json);
-        if let Ok(req) = Request::post(&format!("{RELAY}/v1/history/{}", identity.id()))
+        if let Ok(req) = Request::post(&format!("{}/v1/history/{}", relay(), identity.id()))
             .json(&serde_json::json!({"blob": blob}))
         {
             let _ = req.send().await;
@@ -358,7 +385,7 @@ async fn upload_history(identity: &Identity) {
 
 async fn restore_history(identity: &Identity, set_contacts: WriteSignal<Vec<Contact>>) {
     if !load_contacts().is_empty() { return; }
-    if let Ok(resp) = Request::get(&format!("{RELAY}/v1/history/{}", identity.id())).send().await {
+    if let Ok(resp) = Request::get(&format!("{}/v1/history/{}", relay(), identity.id())).send().await {
         if let Ok(data) = resp.json::<serde_json::Value>().await {
             if let Some(blob) = data.get("blob").and_then(|b| b.as_str()) {
                 if let Some(json) = identity.decrypt_history(blob) {
@@ -578,8 +605,8 @@ fn App() -> impl IntoView {
             // zombie socket must never mean "no new messages until
             // refresh" again.
             let ws_url = format!(
-                "wss://nocturne-hv4p.onrender.com/v1/ws/{}",
-                my_id
+                "{}",
+                relay_ws(&my_id)
             );
             let mut backoff_ms = 1000u32;
             loop {
@@ -642,7 +669,7 @@ fn App() -> impl IntoView {
                     });
                 }
                 if let Ok(resp) =
-                    Request::get(&format!("{RELAY}/v1/envelopes/{my_id}")).send().await
+                    Request::get(&format!("{}/v1/envelopes/{my_id}", relay())).send().await
                 {
                     if let Ok(data) = resp.json::<serde_json::Value>().await {
                         if let Some(items) = data.get("envelopes").and_then(|v| v.as_array()) {
@@ -762,7 +789,7 @@ fn App() -> impl IntoView {
             // Short invite: nocturne-XXXX-XXXX resolved via relay.
             let code = trimmed.trim_start_matches("nocturne-").to_uppercase();
             spawn_local(async move {
-                let url = format!("{RELAY}/v1/invite/{code}");
+                let url = format!("{}/v1/invite/{code}", relay());
                 match Request::get(&url).send().await {
                     Ok(resp) => {
                         let bundle = resp.json::<serde_json::Value>().await.ok()
@@ -777,7 +804,7 @@ fn App() -> impl IntoView {
                                         let existing = list.remove(pos);
                                         list.insert(0, existing);
                                     } else {
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0 });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false });
                                     }
                                     save_contacts(list);
                                 });
@@ -818,7 +845,7 @@ fn App() -> impl IntoView {
                 let existing = list.remove(pos);
                 list.insert(0, existing);
             } else {
-                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0 });
+                list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false });
             }
             save_contacts(list);
         });
@@ -923,7 +950,7 @@ fn App() -> impl IntoView {
                     done(&mid);
                     return;
                 }
-                let url = format!("{RELAY}/v1/prekeys/{}", contact.bundle.identity_id);
+                let url = format!("{}/v1/prekeys/{}", relay(), contact.bundle.identity_id);
                 let prekey: Option<PrekeyPublic> = match Request::get(&url).send().await {
                     Ok(resp) => resp
                         .json::<serde_json::Value>()
@@ -939,7 +966,7 @@ fn App() -> impl IntoView {
                 let payload = serde_json::json!({"mid": mid, "text": text, "reply_to": reply_to, "sent_ts": now_ms(), "timer_secs": contact.disappear_secs, "timer_from": contact.disappear_from}).to_string();
                 let mut bundle = contact.bundle.clone();
                 if encrypt_to_prekey(&identity, &bundle, &prekey, &payload).is_err() {
-                    if let Ok(resp) = Request::get(&format!("{RELAY}/v1/bundles/{}", contact.bundle.identity_id)).send().await {
+                    if let Ok(resp) = Request::get(&format!("{}/v1/bundles/{}", relay(), contact.bundle.identity_id)).send().await {
                         if let Ok(data) = resp.json::<serde_json::Value>().await {
                             if let Some(b) = serde_json::from_value::<PublicBundle>(data.clone()).ok()
                                 .or_else(|| data.get("bundle").cloned()
@@ -964,7 +991,7 @@ fn App() -> impl IntoView {
                             "push_token": their_push_token(&contact.bundle.identity_id),
                             "msg_id": mid,
                         });
-                        let posted = match Request::post(&format!("{RELAY}/v1/envelopes")).json(&body) {
+                        let posted = match Request::post(&format!("{}/v1/envelopes", relay())).json(&body) {
                             Ok(req) => req.send().await.is_ok(),
                             Err(_) => false,
                         };
@@ -1464,7 +1491,7 @@ fn App() -> impl IntoView {
                             let my_id = my_id.clone();
                             spawn_local(async move {
                                 let body = serde_json::json!({"identity_id": my_id});
-                                if let Ok(resp) = Request::post(&format!("{RELAY}/v1/invites/new")).json(&body).unwrap().send().await {
+                                if let Ok(resp) = Request::post(&format!("{}/v1/invites/new", relay())).json(&body).unwrap().send().await {
                                     if let Ok(data) = resp.json::<serde_json::Value>().await {
                                         if let Some(code) = data.get("invite_code").and_then(|v| v.as_str()) {
                                             set_fresh_invite.set(format!("nocturne-{code}"));
@@ -1661,7 +1688,7 @@ fn App() -> impl IntoView {
                                         let bundle = serde_json::from_str::<PublicBundle>(
                                             &String::from_utf8(URL_SAFE_NO_PAD.decode(note_bundle.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
                                         ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0 });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false });
                                         save_contacts(list);
                                     }
                                 });
@@ -1681,7 +1708,7 @@ fn App() -> impl IntoView {
                                         if members.len() < 2 { set_notice.set("Add at least 2 contacts first.".into()); return; }
                                         let anchor = members[0].clone();
                                         list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
-                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0 });
+                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false });
                                         save_contacts(list);
                                     });
                                     set_group_name_in.set(String::new()); set_show_new.set(false);
@@ -1822,10 +1849,20 @@ fn App() -> impl IntoView {
                     <div class="sheet-backdrop" on:click=move |_| set_show_options.set(false)>
                         <div class="sheet" on:click=move |ev| ev.stop_propagation()>
                             <div style="display:flex;align-items:center"><h3>"Chat options"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_show_options.set(false)>"✕"</button></div>
-                            {contact.clone().filter(|c| !c.note_to_self).map(|c| view! {
+                            {contact.clone().filter(|c| !c.note_to_self && c.group_name.is_none()).map(|c| {
+                                let sn = safety_number(&my_id, &c.bundle.identity_id);
+                                let verified = c.verified;
+                                view! {
+                                <p class="sub">"Safety number — compare with them in person or on a trusted call. If it matches on both phones, no one is in the middle."</p>
+                                <p class="mono" style="font-size:15px;line-height:1.7">{sn}</p>
                                 <p class="mono">"Fingerprint: " {c.bundle.identity_id.clone()}</p>
-                                <p class="sub">"Verify this fingerprint with them in person to be sure no one is in the middle."</p>
-                            })}
+                                <button class="ghost" style="width:100%" on:click=move |_| {
+                                    set_contacts.update(|list| {
+                                        if let Some(cc) = list.get_mut(active.get_untracked()) { cc.verified = !cc.verified; }
+                                        save_contacts(list);
+                                    });
+                                }>{if verified { "✓ Verified — tap to unmark" } else { "Mark as verified" }}</button>
+                            }})}
                             <button class="ghost" style="width:100%" on:click=move |_| {
                                 set_contacts.update(|list| {
                                     if let Some(c) = list.get_mut(active.get_untracked()) { c.messages.clear(); }
@@ -1934,7 +1971,7 @@ async fn send_one_hints(
     mid: &str,
     group: bool,
 ) -> bool {
-    let url = format!("{RELAY}/v1/prekeys/{}", member.identity_id);
+    let url = format!("{}/v1/prekeys/{}", relay(), member.identity_id);
     let prekey: Option<PrekeyPublic> = match Request::get(&url).send().await {
         Ok(resp) => resp.json::<serde_json::Value>().await.ok()
             .and_then(|v| serde_json::from_value(v.get("prekey")?.clone()).ok()),
@@ -1951,7 +1988,7 @@ async fn send_one_hints(
                 "msg_id": if mid.is_empty() { None } else { Some(mid) },
                 "kind": if group { Some("group") } else { None },
             });
-            if let Ok(req) = Request::post(&format!("{RELAY}/v1/envelopes")).json(&body) {
+            if let Ok(req) = Request::post(&format!("{}/v1/envelopes", relay())).json(&body) {
                 let _ = req.send().await;
             }
             true
@@ -2000,7 +2037,7 @@ fn handle_incoming(
     let Some(secret_json) = secrets.remove(&envelope.prekey_id) else { return };
     save_prekeys(&secrets);
     let Ok(secret) = PrekeySecret::import_secret(&secret_json) else { return };
-    if let Ok((sender, raw_text)) = decrypt_with_prekey(my_id, secret, &envelope) {
+    if let Ok((sender, raw_text, _authenticated)) = decrypt_with_prekey_authenticated(my_id, secret, &envelope) {
         let parsed = serde_json::from_str::<serde_json::Value>(&raw_text).ok();
         // Receipts and reactions update existing messages, no new bubble.
         if let Some(v) = &parsed {
@@ -2123,7 +2160,7 @@ fn handle_incoming(
                 } else {
                     list.push(Contact {
                         bundle: sender.clone(), messages: vec![ChatMsg { text: display, mine: false, ts: sent_ts, id: mid.clone(), delivered: 0.0, seen: 0.0, reaction: String::new(), reply_to: String::new(), pending: false, failed: false }],
-                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0,
+                        unread: 1, group_name: Some(gname), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false,
                     });
                 }
                 save_contacts(list);
@@ -2169,7 +2206,7 @@ fn handle_incoming(
                     blocked: false,
                     disappear_secs: msg_timer.map(|(secs, _)| secs).unwrap_or_else(default_disappear),
                     avatar: String::new(), name_override: String::new(),
-                    disappear_from: msg_timer.map(|(_, from)| from).unwrap_or(0.0),
+                    disappear_from: msg_timer.map(|(_, from)| from).unwrap_or(0.0), verified: false,
                 });
             }
             save_contacts(list);

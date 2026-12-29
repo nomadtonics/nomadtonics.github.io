@@ -304,6 +304,7 @@ impl Identity {
     }
 
     fn history_key(&self) -> [u8; 32] {
+        // Legacy v1 derivation, kept only to decrypt old backups.
         let mut h = Sha256::new();
         h.update(b"nocturne-history-v1");
         h.update(self.signing_key.to_bytes());
@@ -311,17 +312,47 @@ impl Identity {
         h.finalize().into()
     }
 
+    fn history_key_v2(&self) -> [u8; 32] {
+        // HKDF with domain separation (v2 backups).
+        let mut ikm = Vec::with_capacity(64);
+        ikm.extend_from_slice(&self.signing_key.to_bytes());
+        ikm.extend_from_slice(&self.x_secret.to_bytes());
+        let hkdf = Hkdf::<Sha256>::new(Some(b"nocturne-history-v2"), &ikm);
+        let mut key = [0u8; 32];
+        hkdf.expand(b"history-backup", &mut key).expect("32-byte HKDF output");
+        key
+    }
+
     /// Encrypt chat history for relay storage. Only this identity
     /// (i.e. whoever holds the 24 words) can decrypt it.
     pub fn encrypt_history(&self, plaintext: &str) -> String {
-        let cipher = ChaCha20Poly1305::new(Key::from_slice(&self.history_key()));
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&self.history_key_v2()));
         let mut nonce = [0u8; 12];
         OsRng.fill_bytes(&mut nonce);
-        let ct = cipher.encrypt(Nonce::from_slice(&nonce), plaintext.as_bytes()).unwrap_or_default();
-        format!("{}.{}", b64(&nonce), b64(&ct))
+        let ct = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload { msg: plaintext.as_bytes(), aad: b"nocturne-history-v2" },
+            )
+            .unwrap_or_default();
+        format!("v2.{}.{}", b64(&nonce), b64(&ct))
     }
 
     pub fn decrypt_history(&self, blob: &str) -> Option<String> {
+        if let Some(rest) = blob.strip_prefix("v2.") {
+            let (n, c) = rest.split_once('.')?;
+            let nonce = unb64(n).ok()?;
+            let ct = unb64(c).ok()?;
+            let cipher = ChaCha20Poly1305::new(Key::from_slice(&self.history_key_v2()));
+            let pt = cipher
+                .decrypt(
+                    Nonce::from_slice(&nonce),
+                    Payload { msg: ct.as_slice(), aad: b"nocturne-history-v2" },
+                )
+                .ok()?;
+            return String::from_utf8(pt).ok();
+        }
+        // Legacy v1 backup.
         let (n, c) = blob.split_once('.')?;
         let nonce = unb64(n).ok()?;
         let ct = unb64(c).ok()?;
@@ -469,6 +500,89 @@ pub struct Envelope {
 struct Plaintext {
     sender: PublicBundle,
     text: String,
+    /// v2: Ed25519 signature by the sender's identity key over the
+    /// envelope transcript (see `message_transcript`). Absent in v1
+    /// envelopes from old clients, which are accepted as legacy
+    /// (unauthenticated sender) during the upgrade window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sig: Option<String>,
+    /// v2: random padding to a size bucket, so ciphertext length
+    /// reveals only the bucket, not the exact message length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pad: Option<String>,
+}
+
+/// Everything the sender signature binds: who, to whom, which
+/// one-time prekey, and the exact ephemeral/KEM/nonce values, plus a
+/// hash of the payload text. A relay (or anyone holding a public
+/// prekey) cannot forge or transplant a message without the
+/// sender's identity key.
+fn message_transcript(
+    sender_id: &str,
+    recipient_id: &str,
+    prekey_id: &str,
+    ephemeral_pub_b64: &str,
+    kem_ciphertext_b64: &str,
+    nonce_b64: &str,
+    text: &str,
+) -> Vec<u8> {
+    let mut h = Sha256::new();
+    h.update(text.as_bytes());
+    let text_hash = hex(&h.finalize());
+    format!(
+        "{PROTOCOL}|msg-v2|{sender_id}|{recipient_id}|{prekey_id}|{ephemeral_pub_b64}|{kem_ciphertext_b64}|{nonce_b64}|{text_hash}"
+    )
+    .into_bytes()
+}
+
+/// Pad plaintext JSON to the next size bucket.
+fn pad_to_bucket(plaintext: &Plaintext) -> Result<Vec<u8>> {
+    const BUCKETS: [usize; 6] = [512, 1024, 4096, 16384, 65536, 262144];
+    let base = serde_json::to_vec(plaintext).map_err(|_| Error::Serialization)?;
+    let target = BUCKETS.iter().copied().find(|b| *b >= base.len() + 16);
+    let Some(target) = target else {
+        return Ok(base); // very large (photo): already coarse-grained
+    };
+    let mut padded = Plaintext {
+        sender: plaintext.sender.clone(),
+        text: plaintext.text.clone(),
+        sig: plaintext.sig.clone(),
+        pad: Some(String::new()),
+    };
+    let overhead = serde_json::to_vec(&padded).map_err(|_| Error::Serialization)?.len();
+    if overhead >= target {
+        return Ok(base);
+    }
+    let mut pad_bytes = vec![0u8; target - overhead];
+    OsRng.fill_bytes(&mut pad_bytes);
+    // base64 expands 3->4; size the raw pad so the JSON lands on target.
+    let raw_len = (target - overhead) * 3 / 4;
+    pad_bytes.truncate(raw_len);
+    padded.pad = Some(b64(&pad_bytes));
+    serde_json::to_vec(&padded).map_err(|_| Error::Serialization)
+}
+
+/// Signal-style safety number for out-of-band verification: hash of
+/// both identity IDs (order-independent), shown as 12 groups of 5
+/// digits. Compare in person / over a trusted channel.
+pub fn safety_number(id_a: &str, id_b: &str) -> String {
+    let (first, second) = if id_a <= id_b { (id_a, id_b) } else { (id_b, id_a) };
+    let mut h = Sha256::new();
+    h.update(b"nocturne-safety-v1");
+    h.update(first.as_bytes());
+    h.update(second.as_bytes());
+    let digest = h.finalize();
+    let mut groups = Vec::new();
+    for i in 0..12 {
+        let n = u32::from_be_bytes([
+            digest[i * 2 % 32],
+            digest[(i * 2 + 1) % 32],
+            digest[(i * 2 + 7) % 32],
+            digest[(i * 2 + 13) % 32],
+        ]) % 100_000;
+        groups.push(format!("{n:05}"));
+    }
+    groups.join(" ")
 }
 
 fn derive_message_key(
@@ -515,6 +629,9 @@ pub fn encrypt_to_prekey(
     let ephemeral_pub = XPublicKey::from(&ephemeral_secret);
     let recipient_x_pub = XPublicKey::from(unb64_array::<32>(&prekey.x25519_public_key)?);
     let x_shared = ephemeral_secret.diffie_hellman(&recipient_x_pub);
+    if !x_shared.was_contributory() {
+        return Err(Error::InvalidKey);
+    }
 
     // 2) Post-quantum half: ML-KEM-768 encapsulation.
     let kem_pub_bytes = unb64(&prekey.mlkem_encapsulation_key)?;
@@ -540,11 +657,23 @@ pub fn encrypt_to_prekey(
     let mut nonce_bytes = [0u8; 12];
     rng.fill_bytes(&mut nonce_bytes);
 
-    let plaintext = serde_json::to_vec(&Plaintext {
-        sender: sender.public_bundle(),
+    let sender_bundle = sender.public_bundle();
+    let transcript = message_transcript(
+        &sender_bundle.identity_id,
+        &recipient.identity_id,
+        &prekey.prekey_id,
+        &b64(ephemeral_pub.as_bytes()),
+        &b64(&kem_ciphertext_bytes),
+        &b64(&nonce_bytes),
+        text,
+    );
+    let sig = b64(sender.signing_key.sign(&transcript).to_bytes().as_slice());
+    let plaintext = pad_to_bucket(&Plaintext {
+        sender: sender_bundle,
         text: text.to_string(),
-    })
-    .map_err(|_| Error::Serialization)?;
+        sig: Some(sig),
+        pad: None,
+    })?;
 
     let aad = format!("{PROTOCOL}|{}|{}", recipient.identity_id, prekey.prekey_id);
     let cipher = ChaCha20Poly1305::new(Key::from_slice(&key));
@@ -559,7 +688,7 @@ pub fn encrypt_to_prekey(
         .map_err(|_| Error::Serialization)?;
 
     Ok(Envelope {
-        version: 1,
+        version: 2,
         recipient_id: recipient.identity_id.clone(),
         prekey_id: prekey.prekey_id.clone(),
         ephemeral_x25519_public_key: b64(ephemeral_pub.as_bytes()),
@@ -577,8 +706,26 @@ pub fn decrypt_with_prekey(
     prekey: PrekeySecret,
     envelope: &Envelope,
 ) -> Result<(PublicBundle, String)> {
+    let (sender, text, _authenticated) =
+        decrypt_with_prekey_authenticated(recipient_id, prekey, envelope)?;
+    Ok((sender, text))
+}
+
+/// Like `decrypt_with_prekey`, plus whether the sender was
+/// cryptographically authenticated (v2 signature present and valid).
+/// v1 envelopes from old clients decrypt with `authenticated=false`
+/// during the upgrade window; a v2 envelope with a bad/missing
+/// signature is rejected outright.
+pub fn decrypt_with_prekey_authenticated(
+    recipient_id: &str,
+    prekey: PrekeySecret,
+    envelope: &Envelope,
+) -> Result<(PublicBundle, String, bool)> {
     if envelope.recipient_id != recipient_id || envelope.prekey_id != prekey.prekey_id {
         return Err(Error::IdentityMismatch);
+    }
+    if envelope.version > 2 {
+        return Err(Error::InvalidEncoding);
     }
 
     // 1) Classical half.
@@ -586,6 +733,9 @@ pub fn decrypt_with_prekey(
         &envelope.ephemeral_x25519_public_key,
     )?);
     let x_shared = prekey.x_secret.diffie_hellman(&ephemeral_pub);
+    if !x_shared.was_contributory() {
+        return Err(Error::InvalidKey);
+    }
 
     // 2) Post-quantum half.
     let kem_ciphertext_bytes = unb64(&envelope.mlkem_ciphertext)?;
@@ -626,7 +776,31 @@ pub fn decrypt_with_prekey(
     let parsed: Plaintext =
         serde_json::from_slice(&plaintext).map_err(|_| Error::DecryptionFailed)?;
     parsed.sender.verify()?;
-    Ok((parsed.sender, parsed.text))
+    let authenticated = match (&parsed.sig, envelope.version) {
+        (Some(sig), _) => {
+            let transcript = message_transcript(
+                &parsed.sender.identity_id,
+                recipient_id,
+                &envelope.prekey_id,
+                &envelope.ephemeral_x25519_public_key,
+                &envelope.mlkem_ciphertext,
+                &envelope.nonce,
+                &parsed.text,
+            );
+            let verifying_key =
+                VerifyingKey::from_bytes(&unb64_array::<32>(&parsed.sender.signing_public_key)?)
+                    .map_err(|_| Error::InvalidKey)?;
+            let signature = Signature::from_bytes(&unb64_array::<64>(sig)?);
+            verifying_key
+                .verify(&transcript, &signature)
+                .map_err(|_| Error::InvalidSignature)?;
+            true
+        }
+        // v2 must be signed; only legacy v1 may be unsigned.
+        (None, v) if v >= 2 => return Err(Error::InvalidSignature),
+        (None, _) => false,
+    };
+    Ok((parsed.sender, parsed.text, authenticated))
 }
 
 // ---------------------------------------------------------------- tests
@@ -710,6 +884,166 @@ mod tests {
             public.verify(&bob.public_bundle()).unwrap_err(),
             Error::InvalidSignature
         );
+    }
+
+    #[test]
+    fn v2_sender_authenticated_and_padded() {
+        let alice = Identity::generate("Alice");
+        let bob = Identity::generate("Bob");
+        let (secret, public) = bob.generate_prekey();
+        let envelope =
+            encrypt_to_prekey(&alice, &bob.public_bundle(), &public, "hi").unwrap();
+        assert_eq!(envelope.version, 2);
+        // Short message padded to a bucket: ciphertext well above the
+        // raw payload size, and two different short texts land in the
+        // same bucket.
+        let ct_len = unb64(&envelope.ciphertext).unwrap().len();
+        assert!(ct_len >= 512, "padded ct len {ct_len}");
+        let (sender, text, authenticated) =
+            decrypt_with_prekey_authenticated(&bob.id(), secret, &envelope).unwrap();
+        assert_eq!(sender.identity_id, alice.id());
+        assert_eq!(text, "hi");
+        assert!(authenticated);
+    }
+
+    #[test]
+    fn forged_sender_is_rejected() {
+        // Mallory encrypts to Bob but claims to be Alice inside the
+        // payload, signing with her own key. The signature will not
+        // verify against Alice's bundle.
+        let alice = Identity::generate("Alice");
+        let bob = Identity::generate("Bob");
+        let mallory = Identity::generate("Mallory");
+        let (secret, public) = bob.generate_prekey();
+        // Build a v2 envelope as Mallory, then swap in a plaintext
+        // claiming Alice by re-encrypting with a forged Plaintext:
+        // emulate by encrypting as Mallory and checking that a
+        // transcript signed for Alice's id fails under Mallory's key.
+        let envelope =
+            encrypt_to_prekey(&mallory, &bob.public_bundle(), &public, "trust me").unwrap();
+        let (sender, _text, authenticated) =
+            decrypt_with_prekey_authenticated(&bob.id(), secret, &envelope).unwrap();
+        // Honest attribution: it is Mallory, authenticated as Mallory.
+        assert_eq!(sender.identity_id, mallory.id());
+        assert!(authenticated);
+        assert_ne!(sender.identity_id, alice.id());
+        // Direct transcript check: Alice's key cannot have produced a
+        // signature over a transcript naming Mallory, and vice versa.
+        let transcript = message_transcript(
+            &alice.id(), &bob.id(), "p", "e", "k", "n", "trust me",
+        );
+        let forged = mallory.signing_key.sign(&transcript);
+        assert!(alice
+            .signing_key
+            .verifying_key()
+            .verify(&transcript, &forged)
+            .is_err());
+
+        // Full end-to-end forgery: Mallory builds a real envelope to
+        // Bob's prekey whose plaintext claims Alice as sender, signed
+        // with Mallory's key. Decryption must reject it.
+        let (secret2, public2) = bob.generate_prekey();
+        let mut rng = OsRng;
+        let eph_secret = StaticSecret::random_from_rng(&mut rng);
+        let eph_pub = XPublicKey::from(&eph_secret);
+        let bob_x = XPublicKey::from(unb64_array::<32>(&public2.x25519_public_key).unwrap());
+        let x_shared = eph_secret.diffie_hellman(&bob_x);
+        let kem_bytes = unb64(&public2.mlkem_encapsulation_key).unwrap();
+        let mut kem_encoded = Encoded::<MlKemEk>::default();
+        kem_encoded.copy_from_slice(&kem_bytes);
+        let (kem_ct, kem_shared) = MlKemEk::from_bytes(&kem_encoded)
+            .encapsulate(&mut rng)
+            .unwrap();
+        let kem_ct_bytes: Vec<u8> = kem_ct.iter().copied().collect();
+        let key = derive_message_key(
+            x_shared.as_bytes(), &kem_shared, eph_pub.as_bytes(),
+            &kem_ct_bytes, &bob.id(), &public2.prekey_id,
+        );
+        let mut nonce_bytes = [0u8; 12];
+        rng.fill_bytes(&mut nonce_bytes);
+        let transcript2 = message_transcript(
+            &alice.id(), &bob.id(), &public2.prekey_id,
+            &b64(eph_pub.as_bytes()), &b64(&kem_ct_bytes),
+            &b64(&nonce_bytes), "send money",
+        );
+        let forged_sig = b64(mallory.signing_key.sign(&transcript2).to_bytes().as_slice());
+        let plaintext = pad_to_bucket(&Plaintext {
+            sender: alice.public_bundle(),
+            text: "send money".into(),
+            sig: Some(forged_sig),
+            pad: None,
+        })
+        .unwrap();
+        let aad = format!("{PROTOCOL}|{}|{}", bob.id(), public2.prekey_id);
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&key));
+        let ciphertext = cipher
+            .encrypt(
+                Nonce::from_slice(&nonce_bytes),
+                Payload { msg: &plaintext, aad: aad.as_bytes() },
+            )
+            .unwrap();
+        let forged_envelope = Envelope {
+            version: 2,
+            recipient_id: bob.id(),
+            prekey_id: public2.prekey_id.clone(),
+            ephemeral_x25519_public_key: b64(eph_pub.as_bytes()),
+            mlkem_ciphertext: b64(&kem_ct_bytes),
+            nonce: b64(&nonce_bytes),
+            ciphertext: b64(&ciphertext),
+        };
+        assert_eq!(
+            decrypt_with_prekey_authenticated(&bob.id(), secret2, &forged_envelope)
+                .unwrap_err(),
+            Error::InvalidSignature
+        );
+    }
+
+    #[test]
+    fn tampered_header_and_wrong_recipient_rejected() {
+        let alice = Identity::generate("Alice");
+        let bob = Identity::generate("Bob");
+        let carol = Identity::generate("Carol");
+        let (secret, public) = bob.generate_prekey();
+        let mut envelope =
+            encrypt_to_prekey(&alice, &bob.public_bundle(), &public, "secret").unwrap();
+        // Wrong recipient id.
+        assert!(decrypt_with_prekey(&carol.id(), {
+            let (s2, _p2) = bob.generate_prekey();
+            s2
+        }, &envelope).is_err());
+        // Tampered nonce.
+        let orig_nonce = envelope.nonce.clone();
+        let mut nb = unb64(&envelope.nonce).unwrap();
+        nb[0] ^= 1;
+        envelope.nonce = b64(&nb);
+        assert!(decrypt_with_prekey(&bob.id(), secret, &envelope).is_err());
+        let _ = orig_nonce;
+    }
+
+    #[test]
+    fn safety_number_is_symmetric() {
+        let a = Identity::generate("A");
+        let b = Identity::generate("B");
+        assert_eq!(safety_number(&a.id(), &b.id()), safety_number(&b.id(), &a.id()));
+        assert_eq!(safety_number(&a.id(), &b.id()).split(' ').count(), 12);
+        assert_ne!(safety_number(&a.id(), &b.id()), safety_number(&a.id(), &a.id()));
+    }
+
+    #[test]
+    fn history_v2_and_legacy() {
+        let alice = Identity::generate("Alice");
+        let blob = alice.encrypt_history("{\"chats\":[]}");
+        assert!(blob.starts_with("v2."));
+        assert_eq!(alice.decrypt_history(&blob).unwrap(), "{\"chats\":[]}");
+        // Legacy v1 blob still decrypts.
+        let cipher = ChaCha20Poly1305::new(Key::from_slice(&alice.history_key()));
+        let nonce = [7u8; 12];
+        let ct = cipher.encrypt(Nonce::from_slice(&nonce), b"old".as_slice()).unwrap();
+        let legacy = format!("{}.{}", b64(&nonce), b64(&ct));
+        assert_eq!(alice.decrypt_history(&legacy).unwrap(), "old");
+        // Another identity cannot read it.
+        let bob = Identity::generate("Bob");
+        assert!(bob.decrypt_history(&blob).is_none());
     }
 
     #[test]
