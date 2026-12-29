@@ -787,3 +787,18 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 @keyframes swap-in{from{transform:scale(.6) rotate(-40deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
 .swap-btn{animation:swap-in .18s ease-out}
 .attach-row{width:100%;background:transparent;border:0;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+
+/* v17 (29 Dec 2026): accessory pill still there with textarea ->
+   composer is contenteditable (no form control, no iOS ^ v ✓
+   accessory). Row inset 16px to match accessory pill width
+   Popeye liked; home search row same inset. */
+#composer{padding-left:16px;padding-right:16px}
+.chats-screen>.topbar{padding-left:16px;padding-right:16px}
+.composer-edit{flex:1;min-width:0;outline:none;border:0;background:transparent;
+  color:var(--text);font:inherit;font-size:16px;line-height:1.35;
+  padding:10px 2px;min-height:24px;max-height:124px;overflow-y:auto;
+  white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
+.composer-edit.is-empty::before{content:attr(data-placeholder);color:var(--muted);
+  pointer-events:none}
+.chat-screen[style*="gradient"] .composer-edit{color:#f5f5f7}
+.chat-screen[style*="gradient"] .composer-edit.is-empty::before{color:#c6c6d2}

@@ -18,6 +18,7 @@ use nocturne_core::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::rc::Rc;
+use wasm_bindgen::JsCast;
 
 const RELAY: &str = "https://nocturne-hv4p.onrender.com";
 
@@ -919,7 +920,7 @@ fn App() -> impl IntoView {
                 return;
             };
             set_draft.set(String::new());
-            let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e){e.style.height='auto';e.focus();}");
+            let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e){e.textContent='';e.focus();}");
             let mid = new_msg_id();
             let reply_to = preview_text(&reply_quote.get_untracked());
             set_reply_quote.set(String::new());
@@ -956,6 +957,8 @@ fn App() -> impl IntoView {
                     });
                     if draft.get_untracked().is_empty() {
                         set_draft.set(text.clone());
+                        let t = text.replace('\\', "\\\\").replace('`', "\\`").replace('$', "\\$");
+                        let _ = js_sys::eval(&format!("var e=document.getElementById('composer-input');if(e)e.textContent=`{t}`;"));
                     }
                     set_notice.set(notice);
                 };
@@ -1423,16 +1426,21 @@ fn App() -> impl IntoView {
                         on:pointerdown=move |ev| ev.prevent_default()
                         on:click=move |_| set_show_attach.update(|v| *v = !*v)>"＋"</button>
                     <div class="composer-pill">
-                    <textarea id="composer-input" rows="1" enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="true" name="nocturne-message"
-                        prop:placeholder=move || contacts.get().get(active.get()).map(|c| {
+                    <div id="composer-input" class="composer-edit" class:is-empty=move || draft.get().is_empty()
+                        contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message"
+                        enterkeyhint="send" autocapitalize="sentences" spellcheck="true"
+                        data-placeholder=move || contacts.get().get(active.get()).map(|c| {
                             if c.note_to_self { "Message yourself".to_string() }
                             else if let Some(g) = &c.group_name { format!("Message {g}") }
                             else if !c.name_override.is_empty() { format!("Message {}", c.name_override) }
                             else { format!("Message {}", c.bundle.display_name) }
                         }).unwrap_or_else(|| "Message".into())
-                        prop:value=draft
                         on:input=move |ev| {
-                            set_draft.set(event_target_value(&ev));
+                            // contenteditable (not a form control) so iOS
+                            // shows no ^ v ✓ form accessory pill.
+                            let text = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
+                                .map(|e| e.inner_text()).unwrap_or_default();
+                            set_draft.set(if text == "\n" { String::new() } else { text });
                             // Typing indicator (encrypted, no presence):
                             // throttled, only while actually typing.
                             if now_ms() - last_typing_sent.get_untracked() > 2500.0 {
@@ -1448,7 +1456,11 @@ fn App() -> impl IntoView {
                                     }
                                 }
                             }
-                            let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e){e.style.height='auto';e.style.height=Math.min(e.scrollHeight,124)+'px';}");
+                        }
+                        on:paste=move |ev| {
+                            // Plain-text paste only, never rich HTML.
+                            ev.prevent_default();
+                            let _ = js_sys::eval("var t=(event.clipboardData||window.clipboardData).getData('text/plain');document.execCommand('insertText',false,t);");
                         }
                         on:keydown={
                             let send = send.clone();
@@ -1459,7 +1471,7 @@ fn App() -> impl IntoView {
                                     send();
                                 }
                             }
-                        } />
+                        }></div>
                     </div>
                     {move || if draft.get().trim().is_empty() {
                         view! {
@@ -1478,7 +1490,7 @@ fn App() -> impl IntoView {
                                             const stream=await navigator.mediaDevices.getUserMedia({audio:true});
                                             const rec=new MediaRecorder(stream);window.__nrec=rec;const chunks=[];
                                             rec.ondataavailable=e=>chunks.push(e.data);
-                                            rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const blob=new Blob(chunks,{type:rec.mimeType||'audio/mp4'});const r=new FileReader();r.onload=()=>{const e=document.getElementById('composer-input');if(e&&r.result.length<2500000){e.value=r.result;e.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('.send-btn');if(b)b.click();}};r.readAsDataURL(blob);};
+                                            rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());const blob=new Blob(chunks,{type:rec.mimeType||'audio/mp4'});const r=new FileReader();r.onload=()=>{const e=document.getElementById('composer-input');if(e&&r.result.length<2500000){e.textContent=r.result;e.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('.send-btn');if(b)b.click();}};r.readAsDataURL(blob);};
                                             rec.start();setTimeout(()=>{if(rec.state==='recording')rec.stop();},60000);
                                           }catch(err){}})();
                                         "#);
@@ -2397,7 +2409,7 @@ fn pick_photo(camera: bool) {
         const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);
         c.getContext('2d').drawImage(img,0,0,c.width,c.height);
         const e=document.getElementById('composer-input');
-        if(e){{e.value=c.toDataURL('image/jpeg',0.82);e.dispatchEvent(new Event('input',{{bubbles:true}}));
+        if(e){{e.textContent=c.toDataURL('image/jpeg',0.82);e.dispatchEvent(new Event('input',{{bubbles:true}}));
         const b=document.querySelector('.send-btn');if(b)b.click();}}}};
         img.src=URL.createObjectURL(f);}};
       i.click();
