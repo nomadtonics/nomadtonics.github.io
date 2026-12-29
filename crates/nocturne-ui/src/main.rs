@@ -202,6 +202,83 @@ fn set(key: &str, value: &str) {
     }
 }
 
+/// Persisted string lists (sticker recents/favourites/custom).
+fn load_string_list(key: &str) -> Vec<String> {
+    get(key).and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default()
+}
+fn save_string_list(key: &str, list: &[String]) {
+    if let Ok(raw) = serde_json::to_string(list) {
+        set(key, &raw);
+    }
+}
+
+/// One GIF from the relay proxy (preview/url are relay-relative
+/// /api/gif/media paths — never provider hotlinks).
+#[derive(Clone, Debug, Deserialize)]
+struct GifItem {
+    #[serde(default)]
+    title: String,
+    preview: String,
+    url: String,
+    #[serde(default)]
+    width: u64,
+    #[serde(default)]
+    height: u64,
+}
+
+fn pct_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+async fn fetch_media(
+    kind: &'static str,
+    term: String,
+    set_results: WriteSignal<Vec<GifItem>>,
+    set_configured: WriteSignal<bool>,
+    set_status: WriteSignal<String>,
+    set_loaded: WriteSignal<bool>,
+) {
+    set_status.set("loading".into());
+    let path = if term.trim().is_empty() {
+        format!("/api/{kind}/trending")
+    } else {
+        format!("/api/{kind}/search?q={}", pct_encode(term.trim()))
+    };
+    let outcome = async {
+        let resp = Request::get(&format!("{}{}", relay(), path)).send().await.ok()?;
+        resp.json::<serde_json::Value>().await.ok()
+    }.await;
+    match outcome {
+        Some(v) => {
+            let configured = v.get("configured").and_then(|c| c.as_bool()).unwrap_or(false);
+            set_configured.set(configured);
+            let results: Vec<GifItem> = v.get("results")
+                .and_then(|r| serde_json::from_value(r.clone()).ok()).unwrap_or_default();
+            set_results.set(results);
+            if !configured {
+                set_status.set("not-configured".into());
+            } else if v.get("error").is_some() {
+                set_status.set("GIF service hiccup — built-ins below.".into());
+            } else {
+                set_status.set(String::new());
+            }
+        }
+        None => {
+            set_configured.set(false);
+            set_results.set(Vec::new());
+            set_status.set("Couldn't reach the GIF service — built-ins below.".into());
+        }
+    }
+    set_loaded.set(true);
+}
+
 fn load_identity() -> Rc<Identity> {
     if let Some(saved) = get("nocturne.rust.identity") {
         if let Ok(identity) = Identity::import_secret(&saved) {
@@ -674,9 +751,31 @@ fn App() -> impl IntoView {
     // v21 Signal-style voice: idle | holding | locked | preview
     let (voice_state, set_voice_state) = signal("idle".to_string());
     let (voice_secs, set_voice_secs) = signal(0u32);
-    let (show_stickers, set_show_stickers) = signal(false);
-    let (sticker_pack, set_sticker_pack) = signal(0usize);
-    let (show_gifs, set_show_gifs) = signal(false);
+    // v23 WA-style sticker/GIF tray (replaces keyboard area)
+    let (tray_open, set_tray_open) = signal(false);
+    let (tray_tab, set_tray_tab) = signal("sticker".to_string());
+    let (tray_query, set_tray_query) = signal(String::new());
+    let (tray_chip, set_tray_chip) = signal(String::new());
+    let (sticker_view, set_sticker_view) = signal("all".to_string());
+    let (sticker_recents, set_sticker_recents) =
+        signal(load_string_list("nocturne.rust.sticker.recents"));
+    let (sticker_favs, set_sticker_favs) =
+        signal(load_string_list("nocturne.rust.sticker.favs"));
+    let (custom_stickers, set_custom_stickers) =
+        signal(load_string_list("nocturne.rust.sticker.custom"));
+    let (show_create, set_show_create) = signal(false);
+    let (create_text, set_create_text) = signal(String::new());
+    let (create_style, set_create_style) = signal(0usize);
+    let (create_colour, set_create_colour) = signal(0usize);
+    let (create_bg, set_create_bg) = signal(0usize);
+    let (gif_results, set_gif_results) = signal(Vec::<GifItem>::new());
+    let (gif_configured, set_gif_configured) = signal(false);
+    let (gif_status, set_gif_status) = signal(String::new());
+    let (gif_loaded, set_gif_loaded) = signal(false);
+    let (tray_drag_y, set_tray_drag_y) = signal(0.0f64);
+    let (gsticker_results, set_gsticker_results) = signal(Vec::<GifItem>::new());
+    let (gsticker_status, set_gsticker_status) = signal(String::new());
+    let (gsticker_loaded, set_gsticker_loaded) = signal(false);
     let (mic_touch, set_mic_touch) = signal((0.0f64, 0.0f64, 0.0f64));
     let (show_chat_search, set_show_chat_search) = signal(false);
     let (chat_search, set_chat_search) = signal(String::new());
@@ -1135,6 +1234,37 @@ fn App() -> impl IntoView {
     };
 
     let send_store = StoredValue::new_local(send.clone());
+    let load_gifs = StoredValue::new_local(Rc::new(move |term: String| {
+        spawn_local(fetch_media("gif", term, set_gif_results, set_gif_configured, set_gif_status, set_gif_loaded));
+    }));
+    // Send a sticker/GIF payload + remember sticker recents.
+    let send_media = StoredValue::new_local(Rc::new(move |payload: String| {
+        if payload.starts_with("sticker:") {
+            set_sticker_recents.update(|list| {
+                list.retain(|p| p != &payload);
+                list.insert(0, payload.clone());
+                list.truncate(30);
+                save_string_list("nocturne.rust.sticker.recents", list);
+            });
+        }
+        set_draft.set(payload);
+        send_store.with_value(|send| send());
+    }));
+    let save_custom = StoredValue::new_local(Rc::new(move |payload: String| {
+        set_custom_stickers.update(|list| {
+            list.retain(|p| p != &payload);
+            list.insert(0, payload);
+            list.truncate(24);
+            save_string_list("nocturne.rust.sticker.custom", list);
+        });
+    }));
+    let load_gifs_attach = load_gifs.clone();
+    let load_gstickers = StoredValue::new_local(Rc::new(move |term: String| {
+        // Giphy stickers alongside local packs on search/chips.
+        // Reuses gif_configured/loaded signals for provider state.
+        spawn_local(fetch_media("sticker", term, set_gsticker_results,
+            set_gif_configured, set_gsticker_status, set_gsticker_loaded));
+    }));
     let secret = identity.export_secret();
     let recovery_secret = secret.clone();
     let save_name = move |_| {
@@ -1525,70 +1655,457 @@ fn App() -> impl IntoView {
                         <button class="attach-row" on:click=move |_| { set_show_attach.set(false); pick_photo(false); }>
                             <span class="attach-icon">"🖼️"</span>"Photos"
                         </button>
-                        <button class="attach-row" on:click=move |_| { set_show_attach.set(false); set_show_stickers.set(false); set_show_gifs.set(true); }>
+                        <button class="attach-row" on:click={
+                            let load = load_gifs_attach.clone();
+                            move |_| {
+                                set_show_attach.set(false);
+                                set_tray_tab.set("gif".into());
+                                set_show_create.set(false);
+                                set_tray_open.set(true);
+                                let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.blur();");
+                                if !gif_loaded.get_untracked() { load.with_value(|f| f(String::new())); }
+                            }
+                        }>
                             <span class="attach-icon">"🎞"</span>"GIF"
                         </button>
                     </div>
                 })}
-                {move || show_stickers.get().then(|| view! {
-                    <div class="picker-panel">
-                        <div class="picker-tabs">
-                            {stickers::PACKS.iter().enumerate().map(|(pi, (name, _))| view! {
-                                <button class="picker-tab" class:active=move || sticker_pack.get() == pi
+                {move || tray_open.get().then(|| {
+                    let load_gifs = load_gifs.clone();
+                    let load_gstickers = load_gstickers.clone();
+                    let send_media = send_media.clone();
+                    let save_custom = save_custom.clone();
+                    let on_search = {
+                        let load = load_gifs.clone();
+                        let load_stickers = load_gstickers.clone();
+                        Rc::new(move || {
+                            let q = tray_query.get_untracked();
+                            let load = load.clone();
+                            let load_stickers = load_stickers.clone();
+                            spawn_local(async move {
+                                sleep_ms(500).await;
+                                if tray_query.get_untracked() == q {
+                                    if tray_tab.get_untracked() == "gif" {
+                                        load.with_value(|f| f(q));
+                                    } else if !q.trim().is_empty() {
+                                        load_stickers.with_value(|f| f(q));
+                                    }
+                                }
+                            });
+                        }) as Rc<dyn Fn()>
+                    };
+                    view! {
+                    <div class="tray">
+                        <div class="tray-handle" aria-hidden="true"
+                            on:pointerdown=move |ev| set_tray_drag_y.set(ev.client_y() as f64)
+                            on:pointerup=move |ev| {
+                                if (ev.client_y() as f64) - tray_drag_y.get_untracked() > 40.0 {
+                                    set_tray_open.set(false);
+                                }
+                            }></div>
+                        <div class="tray-top">
+                            <div class="tray-segment" role="tablist" aria-label="Stickers or GIFs">
+                                <button class="tray-seg" class:active=move || tray_tab.get() == "gif"
                                     on:pointerdown=move |ev| ev.prevent_default()
-                                    on:click=move |_| set_sticker_pack.set(pi)>{*name}</button>
-                            }).collect_view()}
-                            <button class="picker-close" aria-label="Close stickers"
+                                    on:click={
+                                        let load = load_gifs.clone();
+                                        move |_| {
+                                            set_tray_tab.set("gif".into());
+                                            set_show_create.set(false);
+                                            if !gif_loaded.get_untracked() {
+                                                let term = if tray_query.get_untracked().trim().is_empty() {
+                                                    tray_chip.get_untracked()
+                                                } else { tray_query.get_untracked() };
+                                                load.with_value(|f| f(term));
+                                            }
+                                        }
+                                    }>"GIF"</button>
+                                <button class="tray-seg" class:active=move || tray_tab.get() == "sticker"
+                                    aria-label="Stickers"
+                                    on:pointerdown=move |ev| ev.prevent_default()
+                                    on:click=move |_| set_tray_tab.set("sticker".into())>
+                                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M3.5 15.5c4 0 5-1 5-5"/></svg>
+                                </button>
+                            </div>
+                            <button class="tray-close" aria-label="Close tray"
                                 on:pointerdown=move |ev| ev.prevent_default()
-                                on:click=move |_| set_show_stickers.set(false)>"✕"</button>
+                                on:click=move |_| set_tray_open.set(false)>"✕"</button>
                         </div>
-                        <div class="sticker-grid">
-                            {move || stickers::PACKS[sticker_pack.get().min(stickers::PACKS.len() - 1)].1.iter().map(|st| {
-                                let payload = stickers::sticker_payload(st);
+                        <div class="tray-searchrow">
+                            <div class="tray-search">
+                                <span aria-hidden="true">"🔍"</span>
+                                <EditField value=tray_query set_value=set_tray_query
+                                    placeholder="Search" autocap="none" on_change=on_search />
+                            </div>
+                            {["Hi", "Haha", "Love", "Sad", "Wow", "Thanks"].into_iter().map(|chip| {
+                                let load = load_gifs.clone();
+                                let load_stickers = load_gstickers.clone();
                                 view! {
-                                    <button class="sticker-btn" aria-label=st.name title=st.name
+                                    <button class="tray-chip"
+                                        class:active=move || tray_chip.get().eq_ignore_ascii_case(chip)
                                         on:pointerdown=move |ev| ev.prevent_default()
                                         on:click=move |_| {
-                                            set_show_stickers.set(false);
-                                            set_draft.set(payload.clone());
-                                            send_store.with_value(|send| send());
-                                        }>
-                                        <img src=stickers::sticker_preview(st) alt=st.name />
-                                        <span>{st.name}</span>
-                                    </button>
+                                            let next = if tray_chip.get_untracked().eq_ignore_ascii_case(chip) {
+                                                String::new()
+                                            } else { chip.to_string() };
+                                            set_tray_chip.set(next.clone());
+                                            if tray_tab.get_untracked() == "gif" {
+                                                load.with_value(|f| f(next));
+                                            } else if !next.is_empty() {
+                                                load_stickers.with_value(|f| f(next));
+                                            }
+                                        }>{chip}</button>
                                 }
                             }).collect_view()}
                         </div>
-                    </div>
-                })}
-                {move || show_gifs.get().then(|| view! {
-                    <div class="picker-panel">
-                        <div class="picker-tabs">
-                            <span class="picker-title">"🎞 GIFs"</span>
-                            <button class="picker-tab" on:pointerdown=move |ev| ev.prevent_default()
-                                on:click=move |_| { set_show_gifs.set(false); pick_gif(); }>"⬆ Upload GIF"</button>
-                            <button class="picker-close" aria-label="Close GIFs"
-                                on:pointerdown=move |ev| ev.prevent_default()
-                                on:click=move |_| set_show_gifs.set(false)>"✕"</button>
-                        </div>
-                        <div class="gif-grid">
-                            {stickers::GIFS.iter().map(|(name, payload)| {
-                                let payload = payload.to_string();
-                                view! {
-                                    <button class="gif-btn" aria-label=*name title=*name
+                        {move || (tray_tab.get() == "sticker" && show_create.get()).then(|| {
+                            let save_custom = save_custom.clone();
+                            let send_media = send_media.clone();
+                            view! {
+                            <div class="create-panel">
+                                <div class="create-head">
+                                    <button class="tray-chip" on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| set_show_create.set(false)>"‹ Back"</button>
+                                    <b>"Create sticker"</b>
+                                </div>
+                                <img class="create-preview" alt="Sticker preview"
+                                    src=move || stickers::text_sticker_payload(
+                                        &create_text.get(), create_style.get(),
+                                        create_colour.get(), create_bg.get())
+                                        .trim_start_matches("sticker:").to_string() />
+                                <div class="create-field">
+                                    <EditField value=create_text set_value=set_create_text
+                                        placeholder="Type something fun…" />
+                                </div>
+                                <div class="create-row">
+                                    {stickers::TEXT_STYLES.iter().enumerate().map(|(i, (name, _, _, _))| view! {
+                                        <button class="tray-chip" class:active=move || create_style.get() == i
+                                            on:pointerdown=move |ev| ev.prevent_default()
+                                            on:click=move |_| set_create_style.set(i)>{*name}</button>
+                                    }).collect_view()}
+                                </div>
+                                <div class="create-row">
+                                    <span class="create-label">"Text"</span>
+                                    {stickers::TEXT_COLOURS.iter().enumerate().map(|(i, c)| view! {
+                                        <button class="colour-dot" class:active=move || create_colour.get() == i
+                                            style=format!("background:{c}") aria-label="Text colour"
+                                            on:pointerdown=move |ev| ev.prevent_default()
+                                            on:click=move |_| set_create_colour.set(i)></button>
+                                    }).collect_view()}
+                                </div>
+                                <div class="create-row">
+                                    <span class="create-label">"Back"</span>
+                                    {stickers::TEXT_BGS.iter().enumerate().map(|(i, c)| view! {
+                                        <button class="colour-dot" class:active=move || create_bg.get() == i
+                                            style=format!("background:{c}") aria-label="Background colour"
+                                            on:pointerdown=move |ev| ev.prevent_default()
+                                            on:click=move |_| set_create_bg.set(i)></button>
+                                    }).collect_view()}
+                                </div>
+                                <div class="create-actions">
+                                    <button class="tray-chip"
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| pick_sticker_photo()>"📷 From photo"</button>
+                                    <button class="tray-chip"
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click={
+                                            let save_custom = save_custom.clone();
+                                            move |_| {
+                                                let payload = stickers::text_sticker_payload(
+                                                    &create_text.get_untracked(), create_style.get_untracked(),
+                                                    create_colour.get_untracked(), create_bg.get_untracked());
+                                                save_custom.with_value(|f| f(payload));
+                                                set_show_create.set(false);
+                                                set_sticker_view.set("mine".into());
+                                                set_notice.set("Sticker saved ✓".into());
+                                            }
+                                        }>"Save sticker"</button>
+                                    <button class="tray-chip create-send"
                                         on:pointerdown=move |ev| ev.prevent_default()
                                         on:click=move |_| {
-                                            set_show_gifs.set(false);
-                                            set_draft.set(payload.clone());
-                                            send_store.with_value(|send| send());
-                                        }>
-                                        <img src=stickers::gif_preview(&payload).to_string() alt=*name />
-                                        <span>{*name}</span>
-                                    </button>
-                                }
-                            }).collect_view()}
+                                            let payload = stickers::text_sticker_payload(
+                                                &create_text.get_untracked(), create_style.get_untracked(),
+                                                create_colour.get_untracked(), create_bg.get_untracked());
+                                            save_custom.with_value(|f| f(payload.clone()));
+                                            set_show_create.set(false);
+                                            send_media.with_value(|f| f(payload));
+                                        }>"Send"</button>
+                                </div>
+                            </div>
+                            }
+                        })}
+                        {move || (tray_tab.get() == "sticker" && !show_create.get()
+                            && (!tray_query.get().trim().is_empty() || !tray_chip.get().is_empty())
+                            && !gsticker_results.get().is_empty()).then(|| view! {
+                            <div class="gsticker-section">
+                                <div class="gsticker-head">"Giphy stickers"</div>
+                                <div class="tray-grid sticker-tray-grid gsticker-grid">
+                                    {gsticker_results.get().into_iter().map(|g| {
+                                        let send_url = format!("{}{}", relay(), g.url);
+                                        let preview = format!("{}{}", relay(), g.preview);
+                                        view! {
+                                            <button class="sticker-btn gsticker-btn" aria-label=g.title.clone()
+                                                on:pointerdown=move |ev| ev.prevent_default()
+                                                on:click=move |_| send_remote_media(&send_url, "sticker")>
+                                                <img src=preview alt=g.title.clone() loading="lazy" width=g.width height=g.height />
+                                            </button>
+                                        }
+                                    }).collect_view()}
+                                </div>
+                            </div>
+                        })}
+                        {move || (tray_tab.get() == "sticker" && !show_create.get()).then(|| {
+                            let send_media = send_media.clone();
+                            view! {
+                            <div class="tray-grid sticker-tray-grid">
+                                {move || {
+                                    let view_name = sticker_view.get();
+                                    let q = tray_query.get().trim().to_lowercase();
+                                    let term = if q.is_empty() {
+                                        tray_chip.get().to_lowercase()
+                                    } else { q };
+                                    let favs = sticker_favs.get();
+                                    let mut items: Vec<String> = Vec::new();
+                                    let payload_matches = |p: &String| {
+                                        term.is_empty() || p.to_lowercase().contains(&term)
+                                    };
+                                    match view_name.as_str() {
+                                        "recents" => items = sticker_recents.get().into_iter()
+                                            .filter(payload_matches).collect(),
+                                        "favs" => items = favs.iter().cloned()
+                                            .filter(payload_matches).collect(),
+                                        "mine" => items = custom_stickers.get().into_iter()
+                                            .filter(payload_matches).collect(),
+                                        v if v.starts_with("pack") => {
+                                            let pi: usize = v[4..].parse().unwrap_or(0);
+                                            if let Some((_, pack)) = stickers::PACKS.get(pi) {
+                                                for st in pack.iter() {
+                                                    if term.is_empty()
+                                                        || st.name.to_lowercase().contains(&term)
+                                                        || st.tags.contains(&term)
+                                                        || st.label.to_lowercase().contains(&term) {
+                                                        items.push(stickers::sticker_payload(st));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        _ => {
+                                            for (_, pack) in stickers::PACKS.iter() {
+                                                for st in pack.iter() {
+                                                    if term.is_empty()
+                                                        || st.name.to_lowercase().contains(&term)
+                                                        || st.tags.contains(&term)
+                                                        || st.label.to_lowercase().contains(&term) {
+                                                        items.push(stickers::sticker_payload(st));
+                                                    }
+                                                }
+                                            }
+                                            if term.is_empty() {
+                                                items.extend(custom_stickers.get());
+                                            }
+                                        }
+                                    }
+                                    let show_create_tile = term.is_empty()
+                                        && (view_name == "all" || view_name == "mine");
+                                    let empty_text = if !items.is_empty() || show_create_tile {
+                                        String::new()
+                                    } else {
+                                        match view_name.as_str() {
+                                            "recents" => "No recent stickers yet — send one and it lands here.".to_string(),
+                                            "favs" => "No favourites yet — tap ☆ on a sticker.".to_string(),
+                                            "mine" => "No stickers of your own yet — create one.".to_string(),
+                                            _ => "No stickers match that search.".to_string(),
+                                        }
+                                    };
+                                    let send_media = send_media.clone();
+                                    view! {
+                                        {show_create_tile.then(|| view! {
+                                            <button class="create-tile"
+                                                on:pointerdown=move |ev| ev.prevent_default()
+                                                on:click=move |_| set_show_create.set(true)>
+                                                <span class="create-plus">"＋"</span>
+                                                <span>"Create sticker"</span>
+                                            </button>
+                                        })}
+                                        {items.into_iter().map(|payload| {
+                                            let preview = payload.trim_start_matches("sticker:").to_string();
+                                            let is_fav = favs.contains(&payload);
+                                            let send_media = send_media.clone();
+                                            let payload_send = payload.clone();
+                                            let payload_fav = payload.clone();
+                                            view! {
+                                                <div class="sticker-cell">
+                                                    <button class="sticker-btn" aria-label="Send sticker"
+                                                        on:pointerdown=move |ev| ev.prevent_default()
+                                                        on:click=move |_| send_media.with_value(|f| f(payload_send.clone()))>
+                                                        <img src=preview alt="Sticker" />
+                                                    </button>
+                                                    <button class="sticker-star" class:on=is_fav
+                                                        aria-label="Favourite sticker"
+                                                        on:pointerdown=move |ev| ev.prevent_default()
+                                                        on:click=move |_| {
+                                                            set_sticker_favs.update(|list| {
+                                                                if list.contains(&payload_fav) {
+                                                                    list.retain(|p| p != &payload_fav);
+                                                                } else {
+                                                                    list.insert(0, payload_fav.clone());
+                                                                    list.truncate(60);
+                                                                }
+                                                                save_string_list("nocturne.rust.sticker.favs", list);
+                                                            });
+                                                        }>{if is_fav { "★" } else { "☆" }}</button>
+                                                </div>
+                                            }
+                                        }).collect_view()}
+                                        {(!empty_text.is_empty()).then(|| view! {
+                                            <div class="tray-empty">{empty_text}</div>
+                                        })}
+                                    }
+                                }}
+                            </div>
+                            }
+                        })}
+                        {move || (tray_tab.get() == "gif").then(|| {
+                            let send_media = send_media.clone();
+                            view! {
+                            <div class="tray-gif-area">
+                                {move || {
+                                    let status = gif_status.get();
+                                    let text = match status.as_str() {
+                                        "" => String::new(),
+                                        "loading" => "Loading GIFs…".to_string(),
+                                        "not-configured" => "Built-in GIFs for now — add a free Tenor/Giphy key on the relay for full GIF search.".to_string(),
+                                        other => other.to_string(),
+                                    };
+                                    (!text.is_empty()).then(|| view! {
+                                        <div class="tray-status">{text}</div>
+                                    })
+                                }}
+                                {move || if !gif_results.get().is_empty() {
+                                    view! {
+                                        <div class="gif-masonry">
+                                            {gif_results.get().into_iter().map(|g| {
+                                                let send_url = format!("{}{}", relay(), g.url);
+                                                let preview = format!("{}{}", relay(), g.preview);
+                                                view! {
+                                                    <button class="gif-cell" aria-label=g.title.clone()
+                                                        on:pointerdown=move |ev| ev.prevent_default()
+                                                        on:click=move |_| {
+                                                            set_tray_open.set(false);
+                                                            send_remote_media(&send_url, "gif");
+                                                        }>
+                                                        <img src=preview alt=g.title.clone() loading="lazy" width=g.width height=g.height />
+                                                    </button>
+                                                }
+                                            }).collect_view()}
+                                        </div>
+                                    }.into_any()
+                                } else {
+                                    let send_media = send_media.clone();
+                                    view! {
+                                        <div class="tray-grid gif-tray-grid">
+                                            <button class="create-tile"
+                                                on:pointerdown=move |ev| ev.prevent_default()
+                                                on:click=move |_| pick_gif()>
+                                                <span class="create-plus">"⬆"</span>
+                                                <span>"Upload GIF"</span>
+                                            </button>
+                                            {stickers::GIFS.iter().map(|(name, payload)| {
+                                                let payload = payload.to_string();
+                                                let send_media = send_media.clone();
+                                                view! {
+                                                    <button class="gif-btn" aria-label=*name title=*name
+                                                        on:pointerdown=move |ev| ev.prevent_default()
+                                                        on:click=move |_| {
+                                                            set_tray_open.set(false);
+                                                            send_media.with_value(|f| f(payload.clone()));
+                                                        }>
+                                                        <img src=stickers::gif_preview(&payload).to_string() alt=*name />
+                                                        <span>{*name}</span>
+                                                    </button>
+                                                }
+                                            }).collect_view()}
+                                        </div>
+                                    }.into_any()
+                                }}
+                            </div>
+                            }
+                        })}
+                        {move || ((tray_tab.get() == "gif" && !gif_results.get().is_empty())
+                            || (tray_tab.get() == "sticker" && !gsticker_results.get().is_empty()
+                                && (!tray_query.get().trim().is_empty() || !tray_chip.get().is_empty())))
+                            .then(|| view! {
+                                <div class="tray-attrib">"Powered by GIPHY"</div>
+                            })}
+                        <div class="tray-bottom">
+                            {move || if tray_tab.get() == "sticker" {
+                                view! {
+                                    <button class="tray-nav" class:active=move || sticker_view.get() == "recents"
+                                        aria-label="Recent stickers"
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| set_sticker_view.set("recents".into())>"🕐"</button>
+                                    <button class="tray-nav" class:active=move || sticker_view.get() == "favs"
+                                        aria-label="Favourite stickers"
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| set_sticker_view.set("favs".into())>"☆"</button>
+                                    {stickers::PACKS.iter().enumerate().map(|(pi, (name, _))| {
+                                        let icon = name.split(' ').next().unwrap_or("🎴").to_string();
+                                        let view_name = format!("pack{pi}");
+                                        view! {
+                                            <button class="tray-nav" aria-label=*name title=*name
+                                                class:active={
+                                                    let view_name = view_name.clone();
+                                                    move || sticker_view.get() == view_name
+                                                }
+                                                on:pointerdown=move |ev| ev.prevent_default()
+                                                on:click=move |_| set_sticker_view.set(view_name.clone())>
+                                                {icon}
+                                            </button>
+                                        }
+                                    }).collect_view()}
+                                    <button class="tray-nav" class:active=move || sticker_view.get() == "mine"
+                                        aria-label="My stickers"
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| set_sticker_view.set("mine".into())>"✎"</button>
+                                    <button class="tray-nav" class:active=move || sticker_view.get() == "all"
+                                        aria-label="All stickers"
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| set_sticker_view.set("all".into())>"🎴"</button>
+                                }.into_any()
+                            } else {
+                                let load = load_gifs.clone();
+                                view! {
+                                    {[("🕐", ""), ("😀", "haha"), ("❤️", "love"),
+                                      ("😢", "sad"), ("👍", "thanks"), ("🎉", "party")]
+                                        .into_iter().map(|(icon, term)| {
+                                            let load = load.clone();
+                                            view! {
+                                                <button class="tray-nav" aria-label=term
+                                                    class:active=move || tray_chip.get().eq_ignore_ascii_case(term)
+                                                        && (term.is_empty() == tray_chip.get().is_empty())
+                                                    on:pointerdown=move |ev| ev.prevent_default()
+                                                    on:click=move |_| {
+                                                        set_tray_chip.set(term.to_string());
+                                                        set_tray_query.set(String::new());
+                                                        load.with_value(|f| f(term.to_string()));
+                                                    }>{icon}</button>
+                                            }
+                                        }).collect_view()}
+                                    <button class="tray-nav" aria-label="Upload GIF"
+                                        on:pointerdown=move |ev| ev.prevent_default()
+                                        on:click=move |_| pick_gif()>"⬆"</button>
+                                }.into_any()
+                            }}
                         </div>
+                        <button class="custom-refresh" style="display:none" aria-hidden="true" tabindex="-1"
+                            on:click=move |_| {
+                                set_custom_stickers.set(load_string_list("nocturne.rust.sticker.custom"));
+                                set_show_create.set(false);
+                                set_sticker_view.set("mine".into());
+                                set_notice.set("Sticker created ✓".into());
+                            }></button>
                     </div>
+                    }
                 })}
                 <div id="composer" class:hidden=move || contacts.get().is_empty()
                     class:replying=move || !reply_quote.get().is_empty()
@@ -1740,10 +2257,23 @@ fn App() -> impl IntoView {
                         }></div>
                             {move || draft.get().trim().is_empty().then(|| view! {
                                 <span class="composer-icons">
-                                <button class="composer-icon-btn" aria-label="Stickers"
+                                <button class="composer-icon-btn" aria-label="Stickers and GIFs"
                                     on:pointerdown=move |ev| ev.prevent_default()
-                                    on:click=move |_| { set_show_gifs.set(false); set_show_stickers.update(|v| *v = !*v); }>
-                                    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M3.5 15.5c4 0 5-1 5-5"/></svg>
+                                    on:click=move |_| {
+                                        if tray_open.get_untracked() {
+                                            set_tray_open.set(false);
+                                            let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.focus();");
+                                        } else {
+                                            set_tray_tab.set("sticker".into());
+                                            set_tray_open.set(true);
+                                            let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.blur();");
+                                        }
+                                    }>
+                                    {move || if tray_open.get() {
+                                        view! { <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" stroke-linecap="round" stroke-width="2.2"/></svg> }.into_any()
+                                    } else {
+                                        view! { <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M3.5 15.5c4 0 5-1 5-5"/></svg> }.into_any()
+                                    }}
                                 </button>
                                 <button class="composer-icon-btn" aria-label="Camera"
                                     on:pointerdown=move |ev| ev.prevent_default()
@@ -2751,10 +3281,58 @@ fn pick_gif() {
         const r=new FileReader();r.onload=()=>{
           const e=document.getElementById('composer-input');
           if(e){e.textContent='gif:'+r.result;e.dispatchEvent(new Event('input',{bubbles:true}));
-          const b=document.querySelector('.send-btn.text-send');if(b)b.click();}};
+          const b=document.querySelector('.send-btn.text-send');if(b)b.click();
+          const t=document.querySelector('.tray-close');if(t)t.click();}};
         r.readAsDataURL(f);};
       i.click();
     "#);
+}
+
+/// Create a sticker from a photo (v23): square-cropped 512px PNG
+/// with a white die-cut border, saved to the custom sticker list
+/// in localStorage; the tray's hidden refresh button reloads it.
+fn pick_sticker_photo() {
+    let _ = js_sys::eval(r#"
+      const i=document.createElement('input');i.type='file';i.accept='image/*';
+      i.style.display='none';document.body.appendChild(i);
+      i.onchange=()=>{const f=i.files[0];i.remove();if(!f)return;
+        const img=new Image();img.onload=()=>{
+          const c=document.createElement('canvas');c.width=c.height=512;
+          const x=c.getContext('2d');
+          x.beginPath();x.arc(256,256,252,0,7);x.fillStyle='#fff';x.fill();
+          x.save();x.beginPath();x.arc(256,256,238,0,7);x.clip();
+          const sc=Math.max(476/img.width,476/img.height);
+          x.drawImage(img,256-img.width*sc/2,256-img.height*sc/2,img.width*sc,img.height*sc);
+          x.restore();
+          const payload='sticker:'+c.toDataURL('image/png');
+          if(payload.length>700000){alert('That photo made too big a sticker — try another.');return;}
+          let list=[];try{list=JSON.parse(localStorage.getItem('nocturne.rust.sticker.custom')||'[]');}catch(e){}
+          list=list.filter(p=>p!==payload);list.unshift(payload);list=list.slice(0,24);
+          localStorage.setItem('nocturne.rust.sticker.custom',JSON.stringify(list));
+          const b=document.querySelector('.custom-refresh');if(b)b.click();
+        };img.src=URL.createObjectURL(f);};
+      i.click();
+    "#);
+}
+
+/// Download a provider GIF/sticker through the relay proxy (never a direct
+/// hotlink), cap it, and send the bytes encrypted as a `gif:`
+/// payload via the composer, like an uploaded GIF.
+fn send_remote_media(url: &str, kind: &str) {
+    let url = url.replace('\\', "\\\\").replace('\'', "\\'");
+    let _ = js_sys::eval(&format!(r#"
+      (async()=>{{try{{
+        const r=await fetch('{url}');
+        if(!r.ok)throw new Error('fetch');
+        const blob=await r.blob();
+        if(blob.size>900000){{alert('That GIF is over 900 KB — pick a smaller one.');return;}}
+        const rd=new FileReader();rd.onload=()=>{{
+          const e=document.getElementById('composer-input');
+          if(e){{e.textContent='{kind}:'+rd.result;e.dispatchEvent(new Event('input',{{bubbles:true}}));
+          const b=document.querySelector('.send-btn.text-send');if(b)b.click();}}}};
+        rd.readAsDataURL(blob);
+      }}catch(err){{alert('Could not download that GIF — try another.');}}}})();
+    "#));
 }
 
 fn pick_avatar() {
