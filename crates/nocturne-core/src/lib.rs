@@ -816,6 +816,42 @@ pub fn message_expired(ts_ms: f64, timer_set_at_ms: f64, timer_secs: u64, now_ms
         && ts_ms + (timer_secs as f64) * 1000.0 <= now_ms
 }
 
+/// Expiry instant for a disappearing message whose timer starts
+/// when the recipient first SEES it (v27, Popeye: unseen messages
+/// must not be deleted). 0 = no timer.
+pub fn seen_expire_at(seen_ms: f64, timer_secs: u64) -> f64 {
+    if timer_secs > 0 && seen_ms > 0.0 {
+        seen_ms + (timer_secs as f64) * 1000.0
+    } else {
+        0.0
+    }
+}
+
+/// Full expiry predicate for a stored message.
+/// - `expire_at > 0`: that instant decides. This covers seen
+///   messages (stamped at first view) and legacy pre-v27 messages
+///   (stamped at send; they keep their old expiry).
+/// - `expire_at == 0` with a per-message timer: not seen yet, so
+///   the clock has not started — never expires, however old.
+/// - Otherwise (legacy, no per-message timer recorded): the old
+///   send-based prospective rule against the contact timer.
+pub fn disappearing_expired(
+    expire_at_ms: f64,
+    msg_timer_secs: u64,
+    ts_ms: f64,
+    timer_set_at_ms: f64,
+    contact_timer_secs: u64,
+    now_ms: f64,
+) -> bool {
+    if expire_at_ms > 0.0 {
+        now_ms >= expire_at_ms
+    } else if msg_timer_secs > 0 {
+        false
+    } else {
+        message_expired(ts_ms, timer_set_at_ms, contact_timer_secs, now_ms)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1065,5 +1101,36 @@ mod tests {
             assert!(message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0), "{secs} at");
             assert!(message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0 + 86_400_000.0), "{secs} late/reopen");
         }
+    }
+
+    #[test]
+    fn disappearing_starts_when_seen() {
+        let sent = 1_000_000.0;
+        // Unseen (expire_at not yet stamped): survives far past the
+        // timer, for every option — the v27 fix.
+        for secs in [300u64, 3600, 86400, 604800] {
+            assert!(
+                !disappearing_expired(0.0, secs, sent, 0.0, secs, sent + 30.0 * 86_400_000.0),
+                "{secs} unseen must survive"
+            );
+            // Seen a day after sending: clock runs from seen time.
+            let seen = sent + 86_400_000.0;
+            let expire_at = seen_expire_at(seen, secs);
+            assert_eq!(expire_at, seen + secs as f64 * 1000.0);
+            assert!(!disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at - 1000.0), "{secs} seen early");
+            assert!(disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at), "{secs} seen at");
+            // Still gone after app closed/reopened past expiry.
+            assert!(disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at + 86_400_000.0), "{secs} reopen");
+        }
+        // No timer: seen stamp is 0, never expires.
+        assert_eq!(seen_expire_at(sent, 0), 0.0);
+        assert!(!disappearing_expired(0.0, 0, sent, 0.0, 0, sent + 10_000_000.0));
+        // Legacy message with send-stamped expire_at keeps it.
+        let legacy_expire = sent + 300_000.0;
+        assert!(!disappearing_expired(legacy_expire, 0, sent, 0.0, 300, legacy_expire - 1.0));
+        assert!(disappearing_expired(legacy_expire, 0, sent, 0.0, 300, legacy_expire));
+        // Legacy message with nothing recorded: old send-based rule.
+        assert!(disappearing_expired(0.0, 0, sent, 0.0, 300, sent + 300_000.0));
+        assert!(!disappearing_expired(0.0, 0, sent, sent + 1.0, 300, sent + 10_000_000.0));
     }
 }
