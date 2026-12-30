@@ -1236,9 +1236,27 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
   html.kb-open .tabbar{visibility:hidden}
   .screen.scroll{padding-bottom:calc(96px + env(safe-area-inset-bottom) + var(--kb,0px))}
   .sheet{margin-bottom:var(--kb,0px)}
-  html.kb-anim .glass-btn,html.kb-anim .identity-pill,
   html.kb-anim #composer .composer-plus,html.kb-anim #composer .composer-pill{
     backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-  html.kb-anim .glass-btn,html.kb-anim .identity-pill{background:rgba(44,44,46,.92)}
-  html.kb-anim .app.theme-light .glass-btn,html.kb-anim .app.theme-light .identity-pill{background:rgba(255,255,255,.94)}
+}
+
+/* v32 top-glitch only (Popeye: bottom good in v31, top still
+   glitches). --kb formula/prediction/pan guard UNTOUCHED.
+   Diagnosis from video frames: black region = plain-black root
+   showing where the chat wallpaper (inline gradient on
+   .chat-screen) does not cover while iOS pans during keyboard
+   animation; header ghost/flash = kb-anim toggling header pill
+   fill+backdrop-filter at animation boundaries (removed above:
+   header glass is now CONSTANT in every state).
+   Fix: (1) wallpaper backdrop extends 60vh above the chat screen
+   (background:inherit picks up the inline gradient; default
+   no-wallpaper chat inherits transparent over black root, same
+   as now) so any pan reveal paints wallpaper, never black;
+   (2) header on its own compositing layer, never repainted by
+   per-frame bottom changes. */
+@media (max-width:899px){
+  .chat-screen::before{content:"";position:absolute;left:0;right:0;
+    top:-60vh;height:60vh;background:inherit;z-index:0;pointer-events:none}
+  .chat-topbar{transform:translateZ(0);-webkit-backface-visibility:hidden;
+    backface-visibility:hidden;will-change:transform}
 }
