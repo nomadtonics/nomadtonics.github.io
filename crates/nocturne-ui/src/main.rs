@@ -2658,7 +2658,7 @@ fn App() -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <h3>"ℹ️ About"</h3>
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v33 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v34 · prototype, unaudited."</p>
                     <h3>"❓ Help"</h3>
                     <p class="sub">"Share your invite code, paste theirs via ＋. 👥 groups include all contacts. 📝 Note to self never leaves this device. Save your 24 recovery words — they are the only way back in."</p>
                 </div>

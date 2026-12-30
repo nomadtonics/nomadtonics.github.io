@@ -98,7 +98,8 @@ function scrollMsgsBottom(){
   var m=msgsEl();
   if(m&&pinBottom){pinGuardUntil=Date.now()+120;m.scrollTop=m.scrollHeight;}
 }
-function pinSoon(){[0,60,180,380].forEach(function(t){setTimeout(scrollMsgsBottom,t);});}
+var pinRaf=false;
+function pinSoon(){if(pinRaf)return;pinRaf=true;requestAnimationFrame(function(){pinRaf=false;scrollMsgsBottom();});}
 window.__nocturnePinSoon=pinSoon;
 window.__nocturnePinForce=function(){pinBottom=true;pinSoon();};
 // Tray open/close, new message nodes, reply card, voice bar:
@@ -107,7 +108,10 @@ try{
   var mo=new MutationObserver(function(muts){
     for(var i=0;i<muts.length;i++){
       var t=muts[i].target;
-      if(t&&t.closest&&(t.closest('#msgs')||t.closest('#composer')||t.classList&&t.classList.contains('chat-screen'))){pinSoon();return;}
+      // v34 stillness: ONLY a new message node pins. Typing,
+      // send/mic swap, placeholder and composer mutations must
+      // never move the message list.
+      if(t&&t.id==='msgs'&&muts[i].addedNodes.length){pinSoon();return;}
     }
   });
   mo.observe(document.body,{childList:true,subtree:true});
@@ -118,7 +122,7 @@ document.addEventListener('load',function(e){
 },true);
 // Composer/tray resize (multiline growth, tray height).
 try{
-  var ro=new ResizeObserver(function(){pinSoon();});
+  var lastCompH=0;var ro=new ResizeObserver(function(es){for(var i=0;i<es.length;i++){var h=es[i].contentRect.height;if(es[i].target.id==='composer'){if(Math.abs(h-lastCompH)>30&&lastCompH>0)pinSoon();lastCompH=h;}else pinSoon();}});
   var watched=new WeakSet();
   setInterval(function(){
     ['composer'].forEach(function(id){var el=document.getElementById(id);if(el&&!watched.has(el)){watched.add(el);ro.observe(el);}});
@@ -137,45 +141,48 @@ document.addEventListener('contextmenu',function(e){
 document.addEventListener('selectstart',function(e){
   if(!inEditable(e)&&e.target&&e.target.closest&&e.target.closest('#composer,.voice-row'))e.preventDefault();
 },true);
-var rafPending=false,settleUntil=0,lastKb=0,peakKb=0,vvMeasured=false;
-try{lastKb=parseInt(localStorage.getItem('nocturne.kbH31')||'0',10)||0;}catch(_){}
+var rafPending=false,settleUntil=0;
+try{localStorage.removeItem('nocturne.kbH31');}catch(_){}
+// v34: NO predicted keyboard height. v30-v33 applied lastKb on
+// focus before any visualViewport shrink; in a browser (no
+// keyboard) and whenever vv events were missed, that inset went
+// stale: header dropped/floated, black band carried to chat
+// list, tab bar floated up on Profile, huge gap above composer.
+// --kb is now ONLY the measured v31 formula, 0 with no shrink.
 function kbInset(){
   var vv=window.visualViewport;if(!vv||!baseBottom)return 0;
-  // Prediction ONLY until first real vv event after focus; the
-  // measured value then replaces it, never adds to it.
-  if(editableFocused()&&!vvMeasured)return lastKb;
-  if(!editableFocused()&&vv.height>=baseH*0.97){
-    baseH=Math.max(baseH,vv.height);
-    baseBottom=Math.max(baseBottom,vv.offsetTop+vv.height);
-  }
+  if(!editableFocused())return 0;
   // kb = layout height - (offsetTop + vv.height), clamped >=0.
   // Pan (offsetTop>0) moves visual bottom down, reducing kb:
   // shrink and pan are the same displacement, counted once.
   var kb=Math.max(0,Math.min(baseBottom*0.75,baseBottom-(vv.offsetTop+vv.height)));
-  if(kb>peakKb)peakKb=Math.round(kb);
-  return Math.round(kb);
+  return kb>2?Math.round(kb):0;
 }
-// v30 freeze-the-top (Popeye video: header ghosting/duplicating,
-// black region at top, whole app jumping during keyboard
-// open/close). Cause: --app-y top changed every frame following
-// vv.offsetTop, repainting header+backdrop-filter each frame.
-// Now .app stays full-height anchored top:0 ALWAYS; keyboard is
-// handled only at the bottom via --kb: composer bottom offset,
-// messages bottom padding. Header never moves or repaints.
-// Predicted lastKb applied synchronously on focusin so composer
-// is already above the keyboard and iOS need not pan.
-// v31: --kb = baseBottom-(vv.offsetTop+vv.height) (pan counted
-// once, not shrink+pan); prediction replaced by first measured
-// vv event; window scroll snapped to 0 while focused.
+var kbPad=0,kbPadTimer=0,lastKbSeen=0;
+function kbPadUpdate(kb){
+  // Composer rides measured kb per frame; message padding moves
+  // once, when kb is stable (open) or gone (closed), then one pin.
+  if(kb<10){if(kbPad!==0){kbPad=0;document.documentElement.style.setProperty('--kb-pad','0px');pinSoon();}return;}
+  if(kb>90&&Math.abs(kb-lastKbSeen)>2){lastKbSeen=kb;clearTimeout(kbPadTimer);
+    kbPadTimer=setTimeout(function(){if(kbPad!==lastKbSeen){kbPad=lastKbSeen;document.documentElement.style.setProperty('--kb-pad',kbPad+'px');pinSoon();}},140);}
+}
+function clearKb(){kbPad=0;lastKbSeen=0;clearTimeout(kbPadTimer);document.documentElement.style.setProperty('--kb-pad','0px');
+  settleUntil=0;
+  document.documentElement.classList.remove('kb-open');
+  document.documentElement.classList.remove('kb-anim');
+  document.documentElement.style.setProperty('--kb','0px');
+  document.documentElement.style.setProperty('--app-y','0px');
+}
+window.__nocturneClearKb=clearKb;
 function applyH(){
   try{
     var st=document.documentElement.style,kb=kbInset();
-    var open=kb>90||editableFocused();
+    var open=kb>90; // real measured keyboard only, never focus alone
     document.documentElement.classList.toggle('kb-open',open);
-    document.documentElement.classList.toggle('kb-anim',Date.now()<settleUntil);
-    st.setProperty('--kb',kb+'px'); // follow measured kb down through close animation, no snap at 90
+    document.documentElement.classList.toggle('kb-anim',Date.now()<settleUntil&&kb>0);
+    st.setProperty('--kb',kb+'px');
     st.setProperty('--app-y','0px');
-    if(open)pinSoon();
+    kbPadUpdate(kb);
   }catch(_){}
 }
 function setH(){
@@ -185,20 +192,37 @@ function setH(){
 }
 function settle(ms){settleUntil=Date.now()+(ms||800);setH();}
 applyH();
-function onVv(){vvMeasured=true;
-  // Pan guard: header gone in v30 shot = page panned up. Body is
-  // scroll-locked in CSS; if iOS still scrolls the window while
-  // an editable is focused, snap it back (composer is already
-  // above the keyboard via prediction, so no pan is needed).
+function onVv(){
   try{if(editableFocused()&&(window.scrollY||window.pageYOffset))window.scrollTo(0,0);}catch(_){}
   setH();}
 if(window.visualViewport){window.visualViewport.addEventListener('resize',onVv);window.visualViewport.addEventListener('scroll',onVv);}
 window.addEventListener('resize',setH);
-window.addEventListener('orientationchange',function(){baseH=0;baseBottom=0;vvMeasured=false;clippedLatch=false;document.documentElement.classList.remove('viewport-clipped');settle(900);});
-window.addEventListener('pageshow',function(){if(!editableFocused()){var vv=window.visualViewport;if(vv){baseH=Math.max(baseH,vv.height);baseBottom=Math.max(baseBottom,vv.offsetTop+vv.height);}}settle(600);});
-document.addEventListener('focusin',function(e){if(!vvMeasured||!editableFocused())vvMeasured=false;applyH();if(e.target&&e.target.id==='composer-input')pinSoon();settle(850);});
-document.addEventListener('focusout',function(){if(peakKb>90){lastKb=peakKb;try{localStorage.setItem('nocturne.kbH31',String(lastKb));}catch(_){}}peakKb=0;vvMeasured=true;settle(850);setTimeout(function(){if(!editableFocused()){var vv=window.visualViewport;if(vv&&vv.height>baseH){baseH=vv.height;baseBottom=Math.max(baseBottom,vv.offsetTop+vv.height);}applyH();checkClipped();}},900);});
-document.addEventListener('visibilitychange',function(){if(!document.hidden)settle(500);});
+window.addEventListener('orientationchange',function(){clearKb();baseH=0;baseBottom=0;clippedLatch=false;document.documentElement.classList.remove('viewport-clipped');setTimeout(function(){var vv=window.visualViewport;if(vv){baseH=vv.height;baseBottom=vv.offsetTop+vv.height;}applyH();},350);});
+window.addEventListener('pageshow',function(){clearKb();if(!editableFocused()){var vv=window.visualViewport;if(vv){baseH=Math.max(baseH,vv.height);baseBottom=Math.max(baseBottom,vv.offsetTop+vv.height);}}applyH();});
+window.addEventListener('hashchange',clearKb);
+window.addEventListener('popstate',clearKb);
+document.addEventListener('focusin',function(e){applyH();settle(850);});
+document.addEventListener('focusout',function(){setTimeout(function(){if(!editableFocused()){clearKb();var vv=window.visualViewport;if(vv&&vv.height>baseH){baseH=vv.height;baseBottom=Math.max(baseBottom,vv.offsetTop+vv.height);}checkClipped();}},60);});
+// Send: drop any stale inset, then re-measure — if the keyboard
+// is genuinely still up, measured kb reapplies; if not, stays 0.
+document.addEventListener('click',function(e){
+  var t=e.target;
+  if(t&&t.closest&&t.closest('.send-btn')){clearKb();setTimeout(applyH,400);}
+  // Route change via tab bar / back: inset never carries across screens.
+  if(t&&t.closest&&t.closest('.tabbar,.chat-topbar .back,.back')){if(!editableFocused())clearKb();}
+},true);
+// Route change without a click (swipe-back, deep link): if the
+// composer leaves the DOM while nothing is focused, clear.
+try{
+  var hadComposer=false;
+  var routeMo=new MutationObserver(function(){
+    var has=!!document.getElementById('composer');
+    if(hadComposer&&!has&&!editableFocused())clearKb();
+    hadComposer=has;
+  });
+  routeMo.observe(document.body,{childList:true,subtree:true});
+}catch(_){}
+document.addEventListener('visibilitychange',function(){if(!document.hidden){if(!editableFocused())clearKb();settle(500);}});
 setInterval(function(){if(!editableFocused())checkClipped();},2000);
 })();
 window.__nocturneToast=function(msg){try{var d=document.createElement('div');d.className='notice-toast';d.textContent=msg;document.body.appendChild(d);setTimeout(function(){d.remove();},4000);}catch(_){}};

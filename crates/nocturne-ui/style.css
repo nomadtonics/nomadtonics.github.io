@@ -1296,3 +1296,28 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
   text-overflow:ellipsis;pointer-events:none}
 .edit-field.is-empty::before{left:12px}
 .search-wrap .edit-field.is-empty::before,.tray-search .edit-field.is-empty::before{left:16px}
+
+/* v34: predicted keyboard height REMOVED (browser repro: focus
+   with no keyboard left stale --kb — header dropped ~15% over
+   messages, black band on chat list, tab bar floating on
+   Profile, gap above composer). --kb measured-only in JS.
+   Header anchored top and tab bar bottom, independent of --kb.
+   Composer rides measured kb with a short transition. */
+@media (max-width:899px){
+  .chat-topbar{top:0!important;margin-top:0!important}
+  .tabbar{bottom:0!important}
+  #composer{transition:bottom .18s ease-out}
+  #msgs{transition:padding-bottom .18s ease-out}
+  .attach-menu,.picker-panel,.emoji-menu,.reply-banner,.voice-lock-hint{transition:bottom .18s ease-out}
+}
+/* v34 stillness (Popeye: top bar AND msgs move when interacting).
+   Messages padding uses --kb-pad, set once when keyboard settles
+   (JS), not per-frame --kb: one smooth shift, latest above
+   composer, no movement while typing/sending. No swap/pop
+   animations. Header absolute top:0, never offset. */
+@media (max-width:899px){
+  .chat-screen:has(#composer) #msgs{padding-bottom:calc(84px + env(safe-area-inset-bottom) + var(--kb-pad,0px));transition:padding-bottom .25s ease-out}
+  .chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(150px + env(safe-area-inset-bottom) + var(--kb-pad,0px))}
+  #composer{transition:bottom .25s ease-out}
+}
+.msg.new,.swap-btn,#composer.replying{animation:none!important}
