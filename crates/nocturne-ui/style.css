@@ -1,1323 +1,352 @@
-:root{--bg:#0a0d1c;--panel:#141830;--panel2:#1d2247;--text:#eceefc;--muted:#9aa3c7;--accent:#8b7cf6;--accent2:#6d5df0;--line:#262c52;--radius:16px}
-*{box-sizing:border-box}html,body{margin:0;height:100%;background:#0a0d1c;color-scheme:dark}
-body{background:radial-gradient(900px 500px at 80% -10%,#1d2450 0,var(--bg) 55%);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
-.app{display:flex;flex-direction:column;height:100dvh}
-.hidden{display:none!important}
-.screen{flex:1;display:flex;flex-direction:column;min-height:0}
-.screen.scroll{overflow-y:auto;padding:14px;padding-top:calc(14px + env(safe-area-inset-top))}
-.topbar{display:flex;align-items:center;gap:10px;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top))}
-.topbar .conn{color:var(--muted);font-size:12px;margin-right:auto}
-.newchat{margin-left:auto;width:44px;height:44px;border-radius:50%;font-size:20px;padding:0;display:grid;place-items:center;box-shadow:0 6px 18px rgba(109,93,240,.45)}
-.back{border:0;font-size:28px;padding:0 10px;min-height:44px;background:transparent;color:var(--text)}
-.chatlist{flex:1;overflow-y:auto;padding:0 8px;scrollbar-width:thin}
-.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:12px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
-.card h3{margin:14px 0 8px}.card h3:first-child{margin-top:0}
-.mono{font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;word-break:break-all;color:var(--muted)}
-button{background:linear-gradient(180deg,var(--accent),var(--accent2));color:#fff;border:0;border-radius:12px;padding:11px 14px;min-height:44px;font-size:15px;cursor:pointer;transition:transform .12s,opacity .12s}
-button:hover{opacity:.92}button:active{transform:scale(.97)}
-button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
-input,textarea{width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:12px;font-size:16px;outline:none;transition:border-color .15s,box-shadow .15s}
-input:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(139,124,246,.25)}
-.contact{display:flex;gap:12px;align-items:center;padding:12px;border-radius:14px;cursor:pointer;min-height:64px;transition:background .15s}
-.contact:hover,.contact.active{background:var(--panel2)}
-.avatar{width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#4f46c8);display:grid;place-items:center;font-weight:700;flex:none;font-size:18px}
-.avatar.big{width:88px;height:88px;font-size:44px;margin:0 auto}
-.sub{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-p.sub{white-space:normal;line-height:1.55}
-.badge{background:var(--accent);color:#fff;border-radius:999px;min-width:22px;height:22px;display:grid;place-items:center;font-size:12px;padding:0 6px}
-#msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px;scrollbar-width:thin}
-.msg{max-width:min(78%,560px);padding:10px 13px;border-radius:18px;line-height:1.45;overflow-wrap:anywhere;box-shadow:0 4px 14px rgba(0,0,0,.2);animation:pop .18s ease-out}
-@keyframes pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.msg.me{align-self:flex-end;background:linear-gradient(180deg,var(--accent),var(--accent2));color:#fff;border-bottom-right-radius:5px}
-.msg.them{align-self:flex-start;background:var(--panel2);border-bottom-left-radius:5px}
-.msg .t{display:block;font-size:11px;opacity:.75;margin-top:4px;text-align:right}
-#composer{display:flex;gap:8px;padding:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);align-items:center}
-#composer input{flex:1;border-radius:999px}
-.empty{margin:auto;color:var(--muted);text-align:center;max-width:420px;line-height:1.6;padding:40px 20px}
-.sheet-backdrop{position:fixed;inset:0;background:rgba(4,6,16,.6);backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;z-index:50}
-.sheet{background:var(--panel);width:min(560px,100%);border-radius:22px 22px 0 0;padding:20px;padding-bottom:calc(20px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;animation:rise .22s ease-out;box-shadow:0 -12px 40px rgba(0,0,0,.4)}
-@keyframes rise{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
-.sheet h3{margin:0}
-.tabbar{display:flex;border-top:1px solid var(--line);background:rgba(20,24,48,.92);backdrop-filter:blur(14px);padding-bottom:env(safe-area-inset-bottom)}
-.tab{flex:1;background:transparent;color:var(--muted);border-radius:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0 6px;font-size:11px;min-height:56px;box-shadow:none}
-.tabicon{font-size:22px;line-height:1}
-.tab.on{color:var(--accent)}
-.app.android .tabbar{border-top:0;background:var(--panel);padding:6px 12px calc(6px + env(safe-area-inset-bottom))}
-.app.android .tab{border-radius:999px}
-.app.android .tab.on{background:var(--panel2);color:var(--text)}
-.app.desktop .tabbar{justify-content:center;gap:8px;border-top:0;background:transparent;padding:10px}
-.app.desktop .tab{flex:none;flex-direction:row;padding:10px 22px;border-radius:999px;background:var(--panel);font-size:14px;min-height:44px}
-.app.desktop .tab.on{background:linear-gradient(180deg,var(--accent),var(--accent2));color:#fff}
-.app.theme-light{--bg:#f4f5fb;--panel:#ffffff;--panel2:#e9ebf7;--text:#171a2e;--muted:#5b6285;--line:#d8dbec}
-.app.theme-light .tabbar{background:rgba(255,255,255,.92)}
-@media(max-width:899px){.msg{max-width:86%}}
-/* Desktop split: all app screens + bottom bar in left column; chat right */
-@media(min-width:900px){
-  .app{display:grid;grid-template-columns:360px 1fr;grid-template-rows:1fr auto}
-  .screen{grid-row:1;min-height:0}
-  .screen.chats-screen{grid-column:1;border-right:1px solid var(--line)}
-  .screen.chat-screen{grid-column:2}
-  .screen.scroll{grid-column:1;border-right:1px solid var(--line)}
-  .tabbar{grid-column:1!important;grid-row:2}
-  .back{display:none}
-  .app .screen.hidden{display:flex!important}
-  .app .screen.scroll.hidden{display:none!important}
-  .app.tab-profile .chats-screen,.app.tab-profile .chat-screen{display:none!important}
-  .sheet-backdrop{justify-content:flex-start}
-  .sheet{width:360px}
-  .app.desktop .tabbar{padding:8px;border-top:1px solid var(--line);align-items:stretch}
-  .app.desktop .tab{flex:1;min-height:48px}
-  #composer{min-height:64px}
-}
-.avatar-pick{width:52px;height:52px;border-radius:50%}
-.avatar-pick.on{border-color:var(--accent);background:var(--panel2);box-shadow:0 0 0 3px rgba(139,124,246,.3)}
-button.danger{color:#ff8a8a;border-color:rgba(255,100,100,.4)}
-.sheet button{white-space:nowrap}
-::-webkit-scrollbar{width:8px;height:8px}
-::-webkit-scrollbar-thumb{background:var(--panel2);border-radius:8px}
-::-webkit-scrollbar-track{background:transparent}
-.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:100%}
-/* iOS Liquid Glass floating tab bar */
-.app.ios .tabbar{
-  margin:0 28px calc(10px + env(safe-area-inset-bottom));
-  border:1px solid rgba(255,255,255,.14);
-  border-radius:999px;
-  background:rgba(38,40,52,.55);
-  backdrop-filter:blur(22px) saturate(180%);
-  -webkit-backdrop-filter:blur(22px) saturate(180%);
-  box-shadow:0 14px 40px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.18);
-  padding:5px;
-}
-.app.ios .tab{border-radius:999px;color:#d7d9e6;padding:7px 0 5px;min-height:58px;transition:background .2s}
-.app.ios .tab.on{background:rgba(8,9,16,.72);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
-.app.ios .tabicon{font-size:24px;filter:grayscale(1) brightness(2.2)}
-@media(min-width:900px){.app.ios .tabbar{margin:0 14px 12px}}
-.tabicon{display:grid;place-items:center;line-height:0}
-.tab{min-height:52px;justify-content:center}
-.app.ios .tabicon{filter:none}
-/* glitch-fix pass */
-::placeholder{color:#8b93b8;opacity:1}
-.sub{color:#a7aecb}
-.conn{color:#9fe8b1;font-size:12px}
-.chatlist,.screen{padding-bottom:96px}
-.sheet{max-height:92dvh;overflow-y:auto;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
-.backdrop{background:rgba(3,4,10,.72)}
-#composer button{border-radius:999px}
-#composer{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
-.mono{word-break:break-all;overflow-wrap:anywhere}
-.avatar-grid button{width:52px;height:52px;display:grid;place-items:center;font-size:26px;line-height:1}
-textarea{resize:none}
-input,button{height:44px}
-.contact{border-bottom:1px solid rgba(255,255,255,.06)}
-::-webkit-scrollbar{width:8px;height:8px}
-::-webkit-scrollbar-thumb{background:#2a3050;border-radius:99px}
-::-webkit-scrollbar-track{background:transparent}
-.profile-head{text-align:center;padding-top:26px}
-.profile-photo{position:relative;width:124px;height:124px;margin:0 auto;border-radius:50%;display:grid;place-items:center;font-size:58px;background:linear-gradient(135deg,#3b2d6e,#1c2140);border:3px solid rgba(167,139,250,.55);cursor:pointer;overflow:visible}
-.profile-photo img{width:100%;height:100%;object-fit:cover;border-radius:50%}
-.photo-badge{position:absolute;right:2px;bottom:2px;width:34px;height:34px;border-radius:50%;background:#7c5cff;display:grid;place-items:center;font-size:16px;border:2px solid #0a0d1c}
-.options{padding:6px}
-.option-row{display:flex;align-items:center;gap:12px;width:100%;height:auto;padding:13px 10px;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.06);border-radius:0;color:inherit;text-align:left}
-.option-row:last-child{border-bottom:0}
-.option-icon{width:42px;height:42px;border-radius:12px;background:rgba(124,92,255,.16);display:grid;place-items:center;font-size:20px;flex:none}
-.chev{font-size:22px;color:#8b93b8}
-/* floating glass menu: no background band, content scrolls underneath */
-.app{position:relative}
-.tabbar{position:absolute;left:0;right:0;bottom:0;z-index:30;background:transparent!important;border-top:0!important;pointer-events:none}
-.tabbar .tab{pointer-events:auto}
-.app:not(.ios) .tabbar{margin:0 28px calc(10px + env(safe-area-inset-bottom));border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(38,40,52,.55)!important;backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);box-shadow:0 14px 40px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.18);padding:5px;pointer-events:auto}
-.chatlist{padding-bottom:110px}
-.screen{padding-bottom:0}
-#msgs{padding-bottom:16px}
-@media(min-width:900px){
-  .app{grid-template-rows:1fr}
-  .screen{grid-row:1}
-  .tabbar{display:flex!important;left:0;right:auto;width:360px;margin:0 14px 12px}
-  .app.ios .tabbar{margin:0 14px 12px}
-}
-.onboarding{display:grid;place-items:center;padding:20px}
-.onboard-card{width:min(420px,100%);background:rgba(24,28,54,.72);border:1px solid rgba(255,255,255,.1);border-radius:24px;padding:28px 24px;backdrop-filter:blur(18px)}
-.onboard-card input,.onboard-card textarea{width:100%}
-@media(min-width:900px){
-  .tabbar{width:332px;box-sizing:border-box;margin:0 14px 12px}
-}
-.word-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
-.word{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);border-radius:10px;padding:8px;font-size:14px}
-.word span{color:#8b93b8;margin-right:6px;font-size:12px}
-.ghost.on{background:#5b6cff!important;color:#fff!important;border-color:#5b6cff!important}
-@media(min-width:900px){
-  .app .tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{left:14px;right:auto;width:332px;max-width:332px;margin:0 0 12px;box-sizing:border-box}
-}
-.screen.scroll .topbar{position:sticky;top:0;z-index:20;background:rgba(11,14,26,.92);backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.08)}
-.screen.scroll .topbar .back{font-size:22px;padding:6px 14px;border-radius:999px}
-.timer-banner{margin:8px 14px 0;padding:8px 12px;border-radius:10px;background:rgba(91,108,255,.16);border:1px solid rgba(91,108,255,.35);font-size:13px;text-align:center}
-.msg{position:relative;cursor:pointer}
-.msg .quote{border-left:3px solid rgba(255,255,255,.5);padding:2px 8px;margin-bottom:6px;opacity:.85;font-size:13px;background:rgba(0,0,0,.18);border-radius:6px}
-.msg .reaction{position:absolute;bottom:-10px;right:8px;background:#232847;border:1px solid rgba(255,255,255,.15);border-radius:999px;padding:1px 6px;font-size:13px}
-.msg .t.seen{color:#53bdeb}
-.reply-banner{display:flex;align-items:center;gap:8px;margin:8px 14px 0;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.07);font-size:13px}
-.msg{padding-right:30px}
-.msg-dots{position:absolute;top:2px;right:4px;background:transparent;border:0;color:inherit;opacity:.75;font-size:16px;line-height:1;padding:4px 6px;cursor:pointer;border-radius:999px}
-.msg-dots:hover{opacity:1;background:rgba(255,255,255,.12)}
-.sheet{max-height:85dvh;overflow-y:auto}
-.msg.flash{outline:2px solid #53bdeb;transition:outline .3s}
-.msg .quote{cursor:pointer}
-.settings-topbar{background:transparent;backdrop-filter:none;border:0}
-@media (max-width:899px){
-  .settings-topbar .back{display:none}
-  .settings-topbar{background:transparent}
-}
-.msg{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
-.screen.scroll .topbar.settings-topbar{background:transparent;backdrop-filter:none;border-bottom:0}
-.contact{touch-action:manipulation}
-.app.theme-light{background:#f4f5fb;color:#171a2e}
-.app.theme-light .screen.scroll .topbar{background:rgba(244,245,251,.92);border-bottom-color:rgba(0,0,0,.08)}
-.app.theme-light .screen.scroll .topbar.settings-topbar{background:transparent;border-bottom:0}
-.app.theme-light .sheet{background:#ffffff;color:#171a2e}
-.app.theme-light .msg.them{background:#ffffff;color:#171a2e;border:1px solid #d8dbec}
-.app.theme-light .msg .reaction{background:#ffffff;border-color:#d8dbec}
-.app.theme-light .reply-banner{background:rgba(0,0,0,.06)}
-.app.theme-light .contact,.app.theme-light .option-row{border-bottom-color:rgba(0,0,0,.07)}
-.app.theme-light input,.app.theme-light textarea{background:#ffffff;color:#171a2e}
-.app.theme-light .word{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
-.app.theme-light .tab{color:#3c4266}
-.app.theme-light .tab.on{color:#171a2e}
-.app.theme-light .ghost{color:#171a2e}
-.app.theme-light .sub,.app.theme-light .mono{color:#5b6285}
-.settings-page{padding:6px 18px 24px;display:flex;flex-direction:column;gap:10px}
-@media (min-width:900px){
-  .settings-topbar .back{display:block}
-}
-.msg-menu-backdrop{position:fixed;inset:0;z-index:60;background:transparent}
-.msg-menu{position:fixed;width:260px;max-width:calc(100vw - 16px);background:var(--panel,#161b33);border:1px solid var(--line);border-radius:16px;padding:12px;box-shadow:0 18px 50px rgba(0,0,0,.5);z-index:61}
-.theme-light .msg-menu{background:#fff}
-.msg-menu{width:228px;padding:8px;border-radius:14px}
-.msg-menu h3{font-size:14px;margin:2px 4px}
-.msg-menu .ghost{padding:8px 10px;font-size:14px;text-align:left}
-.msg-menu .sub{font-size:12px;margin:2px 4px;white-space:normal;word-break:break-word}
-.msg{touch-action:pan-y;will-change:transform}
-.msg-row{touch-action:pan-y}
-.msg.me{margin-left:auto}
-/* Slim floating pill + invite alignment (28 Dec) */
-.app.ios .tabbar,.app:not(.ios) .tabbar{
-  left:50%;right:auto;transform:translateX(-50%);
-  width:min(232px,calc(100% - 64px));
-  margin:0 0 calc(2px + env(safe-area-inset-bottom)*0.3);
-  padding:4px;
-}
-.app .tabbar .tab{min-height:44px;height:44px;padding:0;flex:1}
-.app .tabbar .tabicon svg{width:24px;height:24px;display:block}
-.chatlist{padding-bottom:82px}
-.invite-wrap{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
-.invite-code{font-size:24px;text-align:center;margin:6px 0 0;letter-spacing:.04em}
-.invite-qr{background:#fff;border-radius:18px;padding:16px;width:252px;max-width:100%;margin:0 auto;display:grid;place-items:center;box-sizing:border-box}
-.invite-qr svg{display:block;width:220px;height:220px;max-width:100%}
-.invite-caption{text-align:center;margin:0}
-.invite-actions{display:flex;flex-direction:column;gap:8px;width:100%}
-.invite-actions button{width:100%;margin:0}
-@media(min-width:900px){
-  .app .tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{
-    left:60px;right:auto;transform:none;width:240px;max-width:240px;margin:0 0 10px;
-  }
-}
-/* Pill dead-space + black shadow fix (28 Dec, Popeye screenshot)
-   Root causes: (1) iOS standalone PWA (black-translucent + viewport-fit=cover)
-   reports 100dvh excluding the top safe area, so .app ended ~60px short of the
-   screen bottom, leaving dead space under the pill over the flat html bg.
-   (2) box-shadow 0 14px 40px rgba(0,0,0,.5) painted a dark band below the pill. */
-@media (display-mode:standalone){
-  html,body{height:100%}
-  .app{position:fixed;inset:0;height:auto}
-}
-.app.ios .tabbar,.app:not(.ios) .tabbar{
-  margin-bottom:calc(4px + env(safe-area-inset-bottom)*0.3);
-  box-shadow:0 6px 18px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.18);
-}
-.app.theme-light .tabbar{box-shadow:0 6px 18px rgba(23,26,46,.18),inset 0 1px 0 rgba(255,255,255,.35)}
-/* scrollable screens: last card/row clears the floating pill */
-.screen.scroll{padding-bottom:calc(78px + env(safe-area-inset-bottom))}
-@media(min-width:900px){
-  .app .tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{margin-bottom:10px}
-}
-/* Muse-app-like pill proportions (28 Dec, Popeye): floating capsule with
-   clear space above the bezel/home indicator, larger like Muse's pill.
-   Standalone full-screen fix above stays — no dead space / black band. */
-.app.ios .tabbar,.app:not(.ios) .tabbar{
-  width:min(272px,calc(100% - 48px));
-  margin-bottom:calc(14px + env(safe-area-inset-bottom));
-  padding:6px;
-  box-shadow:0 8px 24px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.18);
-}
-.app.theme-light .tabbar{box-shadow:0 8px 24px rgba(23,26,46,.18),inset 0 1px 0 rgba(255,255,255,.35)}
-.app .tabbar .tab{min-height:54px;height:54px}
-.app .tabbar .tabicon svg{width:26px;height:26px}
-/* taller pill + larger gap: content clears it on sibling screens */
-.chatlist{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
-.screen.scroll{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
-@media(min-width:900px){
-  .app .tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{
-    left:50px;width:260px;max-width:260px;margin-bottom:14px;
-  }
-  .chatlist,.screen.scroll{padding-bottom:96px}
-}
-/* Standalone (home-screen) pill sits a bit lower, Muse-like (28 Dec, Popeye):
-   Safari/browser keeps calc(14px + safe-area) above its toolbar (~48px);
-   standalone has no toolbar, so same lift left a big empty stretch.
-   Standalone gap: 12px + 0.55*safe-area ≈ 31px on Face ID iPhone —
-   lower than 48px, well above the rejected ~14px. Pill size unchanged. */
-@media (display-mode:standalone) and (max-width:899px){
-  .app.ios .tabbar,.app:not(.ios) .tabbar{
-    margin-bottom:calc(12px + env(safe-area-inset-bottom)*0.55);
-  }
-  .chatlist,.screen.scroll{padding-bottom:calc(84px + env(safe-area-inset-bottom)*0.55)}
-}
-
 /* ============================================================
-   Glitch-free pass (28 Dec 2026) — authoritative final block.
-   Pill size approved by Popeye (272px, 54px tabs) unchanged.
-   Bottom spacing: standalone gap 12px+0.55*safe-area (~31px),
-   Safari 14px+safe-area (~48px above toolbar), desktop 14px.
+   Nocturne UI — single clean stylesheet (v35 restructure,
+   31 Dec 2026). Replaces the layered v9-v34 override stack.
+   Layout system: plain in-flow chrome. .app is a 100dvh flex
+   column; each screen flexes; chat is header / messages /
+   composer rows in flow. Only sheets, tray, attach menu and
+   message menu are overlays. No keyboard geometry, no
+   visualViewport JS, no fixed chrome, no backdrop-filter
+   (fake glass: translucent fill + border + inset highlight),
+   no transform on ancestors of editables (iOS caret safety).
    ============================================================ */
-*{-webkit-tap-highlight-color:transparent}
-button,.contact,.option-row,.tab,.msg-row{touch-action:manipulation}
-.contact:active,.option-row:active{background:var(--panel2)}
-.tab:active{opacity:.75}
-.app{height:var(--app-h,100dvh)}
-@media (display-mode:standalone){
-  .app{position:fixed;top:0;left:0;right:0;bottom:auto;height:var(--app-h,100dvh)}
+
+/* ---------- tokens / base ---------- */
+:root{
+  --bg:#000; --panel:#1c1c1e; --panel2:#2c2c2e; --text:#f5f5f7;
+  --muted:#9a9aa3; --line:rgba(255,255,255,.10); --accent:#2f6bff;
+  --danger:#ff453a; --glass:rgba(38,40,54,.92);
+  --glass-border:rgba(255,255,255,.16);
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 6px 18px rgba(0,0,0,.28);
+  --safe-top:env(safe-area-inset-top); --safe-bottom:env(safe-area-inset-bottom);
 }
-.topbar{min-height:64px;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top))}
-.screen.scroll{padding:10px 14px calc(96px + env(safe-area-inset-bottom));padding-top:calc(10px + env(safe-area-inset-top));overflow-anchor:none;overscroll-behavior:contain}
-.profile-head{margin-top:0}
-.search-wrap{flex:1;position:relative;display:flex}
-.search-wrap input{flex:1;padding-right:42px}
-.search-clear{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:36px;height:36px;min-height:36px;border-radius:50%;background:transparent;color:var(--muted);font-size:15px;padding:0}
-.conn-banner{margin:0 14px 8px;padding:7px 12px;border-radius:10px;background:rgba(255,180,80,.14);border:1px solid rgba(255,180,80,.35);font-size:12px;text-align:center}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100dvh;overflow:hidden;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);
+  border-radius:999px;padding:10px 18px;cursor:pointer;touch-action:manipulation}
+button:active{opacity:.75}
+h1,h2,h3{margin:.4em 0}
+p{margin:.4em 0}
+.hidden{display:none!important}
+.sub{color:var(--muted);font-size:13px}
+.mono{font-family:ui-monospace,monospace;word-break:break-all}
+.error-text{color:#ff9a9a;font-size:13px}
+.ghost{background:transparent;border:0;box-shadow:none;color:var(--accent);padding:8px 10px}
+.ghost.danger,.danger{color:var(--danger)}
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:8px;text-align:center;color:var(--muted);padding:24px}
+
+/* ---------- app frame ---------- */
+.app{height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);
+  --bg:#000;--panel:#1c1c1e;--panel2:#2c2c2e;--text:#f5f5f7;--muted:#9a9aa3;
+  --line:rgba(255,255,255,.10);--glass:rgba(38,40,54,.92);
+  --glass-border:rgba(255,255,255,.16);
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 6px 18px rgba(0,0,0,.28)}
+.app.theme-light{--bg:#f2f2f7;--panel:#fff;--panel2:#e9e9ee;--text:#1c1c1e;
+  --muted:#6e6e73;--line:rgba(0,0,0,.08);--glass:rgba(255,255,255,.92);
+  --glass-border:rgba(23,26,46,.10);
+  --glass-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 18px rgba(23,26,46,.14)}
+@media (display-mode:standalone){html,body,.app{height:100vh}}
+@media (min-width:900px){.app{max-width:1100px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}}
+.screen{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.screen.scroll{overflow-y:auto;overscroll-behavior:contain;
+  padding:calc(10px + var(--safe-top)) 14px 24px}
+
+/* ---------- shared chrome ---------- */
+.topbar{flex:none;display:flex;align-items:center;gap:10px;
+  padding:calc(10px + var(--safe-top)) 14px 10px;background:transparent}
+.glass-btn,.glass-circle,.newchat{flex:none;width:48px;height:48px;min-height:48px;
+  border-radius:50%;display:grid;place-items:center;font-size:24px;padding:0;
+  background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.search-wrap{flex:1;position:relative;display:flex;min-width:0}
+.edit-field{flex:1;min-width:0;position:relative;outline:none;
+  background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow);
+  border-radius:999px;padding:13px 18px;font-size:16px;line-height:1.3;
+  -webkit-user-select:text;user-select:text}
+.edit-field.is-empty::before{content:attr(data-placeholder);position:absolute;left:18px;top:50%;
+  transform:translateY(-50%);max-width:calc(100% - 36px);overflow:hidden;white-space:nowrap;
+  text-overflow:ellipsis;color:var(--muted);pointer-events:none}
+.edit-multiline{border-radius:22px;min-height:96px;white-space:pre-wrap}
+.edit-multiline.is-empty::before{top:16px;transform:none}
+.search-clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);
+  width:34px;height:34px;min-height:34px;border-radius:50%;border:0;background:transparent;
+  color:var(--muted);padding:0}
+.conn-banner{flex:none;margin:0 14px 8px;padding:7px 12px;border-radius:10px;
+  background:rgba(255,180,80,.14);border:1px solid rgba(255,180,80,.35);
+  font-size:12px;text-align:center}
+.notice-toast{position:fixed;left:50%;transform:translateX(-50%);
+  top:calc(12px + var(--safe-top));z-index:80;max-width:calc(100vw - 32px);
+  padding:10px 16px;border-radius:999px;background:rgba(30,34,60,.96);color:#eceefc;
+  border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 30px rgba(0,0,0,.4);
+  font-size:13px;text-align:center}
+.theme-light .notice-toast{background:rgba(255,255,255,.97);color:#171a2e}
+
+/* ---------- chat list ---------- */
+.chatlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 8px 16px}
+.contact{display:flex;align-items:center;gap:12px;padding:10px 8px;border-radius:16px;
+  cursor:pointer;touch-action:manipulation;position:relative}
+.contact:active{background:var(--panel2)}
+.contact .avatar{flex:none;width:52px;height:52px;border-radius:50%;overflow:hidden}
+.contact b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.contact .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
 .row-time{font-size:11px;color:var(--muted)}
-#msgs{padding:12px 16px 18px;overscroll-behavior:contain}
-#msgs::before{content:"";margin-top:auto}
-.msg{animation:none}
-.msg.new{animation:pop .18s ease-out}
-.msg-dots{width:32px;height:32px;min-height:32px;display:grid;place-items:center;top:0;right:0}
-#composer{align-items:flex-end;padding:8px 10px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
-#composer textarea{flex:1;border-radius:22px;padding:11px 16px;line-height:1.35;max-height:124px;overflow-y:auto;height:auto;min-height:44px}
-.send-btn{flex:none;border-radius:999px}
-.send-btn.send-disabled{opacity:.45}
-@media (display-mode:standalone) and (max-width:899px){
-  #composer{padding-bottom:calc(6px + env(safe-area-inset-bottom)*0.35)}
-  .sheet{padding-bottom:calc(14px + env(safe-area-inset-bottom)*0.5)}
-}
-.notice-toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:80;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:999px;background:rgba(30,34,60,.96);color:#eceefc;border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:13px;text-align:center;animation:pop .18s ease-out}
-.theme-light .notice-toast{background:rgba(255,255,255,.97);color:#171a2e}
-.error-text{color:#ff9a9a;font-size:13px;margin:2px 0;white-space:normal}
-.sheet-backdrop{background:rgba(3,4,10,.72)}
-.sheet{overscroll-behavior:contain;padding-top:14px}
-.sheet::before{content:"";width:40px;height:5px;border-radius:99px;background:rgba(255,255,255,.28);margin:0 auto 4px;flex:none}
-.theme-light .sheet::before{background:rgba(0,0,0,.2)}
-.msg-menu-backdrop{background:rgba(3,4,10,.35)}
-.avatar-pick{flex:none}
-.avatar-pick.on{box-shadow:inset 0 0 0 2px var(--accent)}
-.chatlist{overscroll-behavior:contain}
+.badge{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--accent);
+  color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
 
-/* ============================================================
-   v4 regression fixes (28 Dec 2026, Popeye iPhone screenshots)
-   1. Composer at top with keyboard open: .app is pinned to the
-      VISUAL viewport (height --app-h + translateY --app-y from
-      visualViewport.offsetTop), body scroll locked so iOS cannot
-      pan the layout viewport under the keyboard.
-   2. Pill gap standalone reduced to ~13px total above physical
-      bottom (6px + 0.2*safe-area; safe-area=34px Face ID).
-      Pill size 272x~66 unchanged. Safari/desktop unchanged.
-   ============================================================ */
-@media (max-width:899px){
-  html,body{position:fixed;inset:0;overflow:hidden;height:100%}
-  /* v29: anchor with top+height, NO transform. iOS 26 mis-positions
-     transform on fixed elements during keyboard pan (WebKit 297779):
-     header off top + composer floating by exactly offsetTop. */
-  .app{position:fixed;top:var(--app-y,0px);left:0;right:0;bottom:auto;
-    height:var(--app-h,100dvh);
-    transform:none;}
-}
-@media (min-width:900px){
-  .app{position:relative;transform:none;height:100dvh}
-}
-@media (display-mode:standalone) and (max-width:899px){
-  .app.ios .tabbar,.app:not(.ios) .tabbar{
-    margin-bottom:calc(6px + env(safe-area-inset-bottom)*0.2);
-    box-shadow:0 4px 14px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.18);
-  }
-  .chatlist,.screen.scroll{padding-bottom:calc(84px + env(safe-area-inset-bottom)*0.2)}
-  #composer{padding-bottom:calc(4px + env(safe-area-inset-bottom)*0.15)}
-}
+/* ---------- tab bar (in flow) ---------- */
+.tabbar{flex:none;display:flex;gap:4px;margin:6px auto calc(8px + var(--safe-bottom)*.4);
+  width:min(272px,calc(100vw - 48px));padding:5px;border-radius:999px;
+  background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.tab{flex:1;border:0;background:transparent;box-shadow:none;border-radius:999px;
+  display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 0 4px;
+  color:var(--muted);font-size:11px;min-height:54px}
+.tab.on{background:rgba(120,120,128,.28);color:var(--text)}
+.tabicon{font-size:22px;line-height:1.1;display:grid;place-items:center}
+.tab-avatar{width:26px;height:26px;border-radius:50%;overflow:hidden}
+.tab-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.tab-label{font-size:11px}
 
-/* ============================================================
-   v5 standalone pill-gap root-cause fix (28 Dec 2026)
-   iOS standalone visualViewport/dvh excludes the 59px top safe
-   area, so .app (height var(--app-h)) ended 59px above the
-   physical bottom; pill margin ~13px inside .app meant ~72px
-   true gap. JS now sets --app-h:100vh standalone+keyboard-closed
-   (html.is-standalone) and pixel visualViewport values only
-   while the keyboard is open (v4 composer behaviour preserved).
-   Pill size 272x~66 unchanged; gap calc(6px + 0.2*safe-area)
-   ~13px above the PHYSICAL bottom now that .app reaches it.
-   ============================================================ */
-@media (max-width:899px){
-  html.is-standalone,html.is-standalone body{height:100vh}
-  html.is-standalone .app{height:var(--app-h,100vh)}
-  html.is-standalone .app.ios .tabbar,html.is-standalone .app:not(.ios) .tabbar{
-    margin-bottom:calc(6px + env(safe-area-inset-bottom)*0.2);
-    box-shadow:0 4px 14px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.18);
-  }
-  html.is-standalone .chatlist,html.is-standalone .screen.scroll{padding-bottom:calc(84px + env(safe-area-inset-bottom)*0.2)}
-  html.is-standalone #composer{padding-bottom:calc(4px + env(safe-area-inset-bottom)*0.15)}
-  html.is-standalone .sheet{padding-bottom:calc(14px + env(safe-area-inset-bottom)*0.5)}
-}
-
-/* v5b: settings subpage top spacing consistency (28 Dec 2026).
-   Subpages share the profile scroll container; retained scroll
-   offset + flex layout left titles far down. Content always
-   starts at the top, same inset as main Profile. */
-.screen.scroll{justify-content:flex-start}
-.settings-page{margin-top:0;padding-top:6px}
-.profile-head{margin-top:0}
-
-/* ============================================================
-   v6 (28 Dec 2026, Popeye screenshots): pill/composer GONE in v5.
-   .app{position:fixed;height:100vh} was clipped at the exposed
-   standalone viewport bottom (~793px on iPhone 15); bottom-
-   anchored pill/composer landed below the fold. Fixed elements
-   stop at the safe-area boundary on iOS standalone; a document-
-   flow root at height:100vh reaches the physical bottom.
-   - Standalone + keyboard closed: flow root, height:100vh,
-     pill margin ~13px above physical bottom.
-   - Keyboard open (html.kb-open): exact v4 fixed pinning to
-     visualViewport height/offsetTop (composer fix preserved).
-   - JS self-check latches html.viewport-clipped if pill/composer
-     still lands below the exposed viewport: app height falls
-     back to visualViewport px — larger gap, never gone.
-   Safari/browser and desktop unchanged.
-   ============================================================ */
-@media (max-width:899px){
-  html.is-standalone:not(.kb-open),
-  html.is-standalone:not(.kb-open) body{
-    position:relative;inset:auto;height:100vh;overflow:hidden;
-  }
-  html.is-standalone:not(.kb-open) .app{
-    position:relative;top:auto;left:auto;right:auto;bottom:auto;
-    transform:none;height:100vh;
-  }
-  html.is-standalone.viewport-clipped:not(.kb-open),
-  html.is-standalone.viewport-clipped:not(.kb-open) body{
-    height:var(--app-h,100dvh);
-  }
-  html.is-standalone.viewport-clipped:not(.kb-open) .app{
-    height:var(--app-h,100dvh);
-  }
-}
-
-/* v7 (28 Dec 2026): Popeye asked for a few px more bottom space
-   ("if we have 10px now make it 14px not too much") — +4px on
-   standalone pill margin (~13->~17px) and composer bottom
-   padding (~9->~13px); scroll clearance +4px to match.
-   Safari/desktop already >= these values, unchanged. */
-@media (max-width:899px){
-  html.is-standalone .app.ios .tabbar,html.is-standalone .app:not(.ios) .tabbar{
-    margin-bottom:calc(10px + env(safe-area-inset-bottom)*0.2);
-  }
-  html.is-standalone .chatlist,html.is-standalone .screen.scroll{padding-bottom:calc(88px + env(safe-area-inset-bottom)*0.2)}
-  html.is-standalone #composer{padding-bottom:calc(8px + env(safe-area-inset-bottom)*0.15)}
-}
-@media (display-mode:standalone) and (max-width:899px){
-  .app.ios .tabbar,.app:not(.ios) .tabbar{margin-bottom:calc(10px + env(safe-area-inset-bottom)*0.2)}
-  .chatlist,.screen.scroll{padding-bottom:calc(88px + env(safe-area-inset-bottom)*0.2)}
-  #composer{padding-bottom:calc(8px + env(safe-area-inset-bottom)*0.15)}
-}
-
-/* ============================================================
-   v8 (29 Dec 2026, Popeye reference screenshots — Signal/iMessage
-   style): glass composer + circular +, identity-pill top bar,
-   reaction pill over icon menu card, large profile photo with
-   grouped settings cards, Chats/You pill with own avatar.
-   Confirmed-working geometry untouched: standalone flow root,
-   keyboard-open fixed pinning, +4px bottom spacing values,
-   pill size/margins, swipe gestures, themes, desktop split.
-   ============================================================ */
-.chat-screen{position:relative}
-.glass-btn{flex:none;width:46px;height:46px;min-height:46px;border-radius:50%;display:grid;place-items:center;
-  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);color:var(--text);
-  backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
-  box-shadow:0 6px 18px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.18);font-size:22px;padding:0}
-.theme-light .glass-btn{background:rgba(255,255,255,.65);border-color:rgba(23,26,46,.10);box-shadow:0 6px 18px rgba(23,26,46,.14)}
-.chat-topbar{gap:8px}
+/* ---------- chat screen: header / messages / composer rows ---------- */
+.chat-screen{background:var(--bg)}
+.chat-topbar{gap:8px;justify-content:flex-start}
 .chat-topbar .back{font-size:30px;line-height:1;padding:0 0 3px}
-.identity-pill{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:5px 16px 5px 5px;border-radius:999px;
-  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);
-  backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
-  box-shadow:0 6px 18px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.18)}
-.theme-light .identity-pill{background:rgba(255,255,255,.7);border-color:rgba(23,26,46,.10)}
+@media(min-width:900px){.chat-topbar .back{display:none}}
+.identity-pill{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;
+  padding:5px 16px 5px 5px;border-radius:999px;
+  background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
 .identity-avatar{flex:none;width:40px;height:40px;border-radius:50%;overflow:hidden;display:block}
 .identity-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .identity-text{min-width:0;display:flex;flex-direction:column;line-height:1.2}
 .identity-text b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px}
 .identity-sub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-@media(min-width:900px){.chat-topbar .back{display:none}}
+.chat-search-bar{flex:none;display:flex;align-items:center;gap:6px;padding:0 14px 8px}
+.chat-search-bar .edit-field{padding:9px 16px}
 
-/* Composer: circular glass + and floating glass pill field.
-   Bottom padding values from v7 are NOT overridden here. */
-#composer{border-top:0;background:transparent;gap:8px;align-items:flex-end}
-.composer-pill{flex:1;min-width:0;display:flex;align-items:flex-end;gap:4px;padding:4px 6px 4px 4px;border-radius:28px;
-  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);
-  backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
-  box-shadow:0 8px 22px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.16)}
-.theme-light .composer-pill{background:rgba(255,255,255,.75);border-color:rgba(23,26,46,.10)}
-#composer textarea{background:transparent;border:0;box-shadow:none;padding:10px 12px;min-height:40px}
-#composer textarea:focus{border:0;box-shadow:none}
-.composer-cam{flex:none;width:40px;height:40px;display:grid;place-items:center;font-size:20px;cursor:pointer;border-radius:50%}
-.send-btn{flex:none;width:40px;height:40px;min-height:40px;border-radius:50%;font-size:20px;font-weight:700;padding:0;display:grid;place-items:center}
-.attach-btn{font-size:24px}
-.attach-menu{position:absolute;left:12px;bottom:92px;z-index:45;width:210px;padding:8px;border-radius:22px;
-  background:rgba(34,38,66,.92);border:1px solid rgba(255,255,255,.14);
-  backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);
-  box-shadow:0 18px 44px rgba(0,0,0,.45);animation:pop .16s ease-out}
-.theme-light .attach-menu{background:rgba(255,255,255,.95)}
-.attach-row{display:flex;align-items:center;gap:12px;padding:12px 12px;border-radius:14px;font-size:16px;cursor:pointer}
-.attach-row:active{background:rgba(255,255,255,.10)}
-.theme-light .attach-row:active{background:rgba(23,26,46,.07)}
-.attach-icon{font-size:20px;width:26px;text-align:center}
-.msg-img{display:block;max-width:min(260px,100%);border-radius:14px;margin:2px 0}
-
-/* Hold menu: reaction pill above rounded icon menu card */
-.msg-menu-wrap{position:fixed;width:260px;max-width:calc(100vw - 16px);z-index:61;display:flex;flex-direction:column;gap:8px}
-.reaction-pill{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-radius:999px;
-  background:rgba(40,44,74,.94);border:1px solid rgba(255,255,255,.15);
-  backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);
-  box-shadow:0 14px 36px rgba(0,0,0,.45)}
-.theme-light .reaction-pill{background:rgba(255,255,255,.96)}
-.reaction-btn{background:transparent;border:0;box-shadow:none;width:32px;height:38px;min-height:38px;padding:0;font-size:23px;display:grid;place-items:center;border-radius:50%}
-.reaction-btn:active{transform:scale(1.25)}
-.msg-menu-card{padding:8px;border-radius:24px;background:rgba(40,44,74,.96);border:1px solid rgba(255,255,255,.14);
-  backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%);
-  box-shadow:0 18px 44px rgba(0,0,0,.5)}
-.theme-light .msg-menu-card{background:rgba(255,255,255,.97)}
-.msg-menu-row{display:flex;align-items:center;gap:14px;width:100%;height:auto;padding:12px 12px;background:transparent;border:0;
-  border-radius:14px;color:var(--text);font-size:16px;text-align:left;box-shadow:none}
-.msg-menu-row:active{background:rgba(255,255,255,.10)}
-.theme-light .msg-menu-row:active{background:rgba(23,26,46,.07)}
-.msg-menu-icon{width:26px;text-align:center;font-size:18px;flex:none}
-.msg-menu-row.danger-row{color:#ff7b7b}
-.msg-info{padding:2px 12px 8px}
-.msg-info .sub{white-space:normal;margin:3px 0}
-
-/* Profile: large photo, grouped cards */
-.profile-head{text-align:center;padding:6px 14px 18px}
-.profile-title{font-size:19px;margin:6px 0 20px}
-.profile-photo{width:168px;height:168px;border-width:0;box-shadow:0 16px 40px rgba(0,0,0,.35)}
-.photo-badge{width:42px;height:42px;font-size:19px;background:var(--accent2);right:6px;bottom:6px}
-.edit-photo-btn{display:inline-block;margin-top:12px;padding:9px 18px;border-radius:999px;cursor:pointer;font-size:14px;
-  background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.18);color:var(--text)}
-.theme-light .edit-photo-btn{background:rgba(255,255,255,.8);border-color:rgba(23,26,46,.12)}
-.card.options{border-radius:22px;margin:0 0 14px}
-.option-row{padding:14px 12px}
-.option-icon{border-radius:50%}
-
-/* Bottom pill: Chats / You with labels + own avatar */
-.tab-label{font-size:11px;line-height:1.1}
-.tab-avatar{width:27px;height:27px;border-radius:50%;overflow:hidden}
-.tab-avatar img{width:100%;height:100%;object-fit:cover;display:block}
-.newchat{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.16);color:var(--text);
-  backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);box-shadow:0 6px 18px rgba(0,0,0,.22)}
-.theme-light .newchat{background:rgba(255,255,255,.7);border-color:rgba(23,26,46,.10)}
-
-/* ============================================================
-   v10 (29 Dec 2026, Popeye): cleaner, glossier, native-iOS feel
-   like Muse iOS / WhatsApp / Signal / AirMessage patterns.
-   Flat clean surfaces, no heavy backgrounds behind composer or
-   profile picture, iOS grouped lists + hairline separators,
-   glass only on pill/composer/top bar. Geometry, keyboard,
-   swipe, pill size/spacing, themes structure untouched.
-   ============================================================ */
-:root{--bg:#000;--panel:#1c1c1e;--panel2:#2c2c2e;--text:#f5f5f7;--muted:#98989f;--accent:#7d6bf0;--accent2:#6a58e8;--line:rgba(255,255,255,.09)}
-html,body{background:#000}
-body{background:#000;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;letter-spacing:-.01em}
-.app{background:#000;color:var(--text)}
-.app.theme-light{--bg:#f2f2f7;--panel:#fff;--panel2:#e9e9ee;--text:#1c1c1e;--muted:#8a8a93;--line:rgba(0,0,0,.08);background:#f2f2f7}
-/* flat bubbles, no shadows/gradients */
-.msg{box-shadow:none;border-radius:20px;padding:8px 14px;font-size:16px;line-height:1.35}
-.msg.me{background:var(--accent);border-bottom-right-radius:6px}
-.msg.them{background:#26262b;border-bottom-left-radius:6px}
-.app.theme-light .msg.them{background:#e9e9eb;border:0;color:#1c1c1e}
-.msg .reaction{background:#2c2c2e;border-color:rgba(255,255,255,.12);box-shadow:none}
-.app.theme-light .msg .reaction{background:#fff;border-color:rgba(0,0,0,.1)}
-/* chat list: clean rows, hairline inset separators, no boxes */
-.chatlist{padding:0}
-.contact{border-radius:0;padding:10px 16px;min-height:72px;border-bottom:0;position:relative}
-.contact::after{content:"";position:absolute;left:74px;right:0;bottom:0;height:.5px;background:var(--line)}
-.contact:hover,.contact.active{background:rgba(255,255,255,.05)}
-.app.theme-light .contact:hover,.app.theme-light .contact.active{background:rgba(0,0,0,.04)}
-.contact:active,.option-row:active{background:rgba(255,255,255,.08)}
-.app.theme-light .contact:active,.app.theme-light .option-row:active{background:rgba(0,0,0,.06)}
-.avatar{width:52px;height:52px;background:#2c2c2e}
-.search-wrap input{background:rgba(118,118,128,.24);border:0;border-radius:10px;padding:9px 36px 9px 14px;font-size:16px}
-.app.theme-light .search-wrap input{background:rgba(118,118,128,.12)}
-.search-wrap input:focus{box-shadow:none;border:0}
-/* top bar + identity pill: lighter glass, no heavy shadow */
-.glass-btn,.identity-pill,.newchat{background:rgba(44,44,46,.55);border-color:rgba(255,255,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
-.app.theme-light .glass-btn,.app.theme-light .identity-pill,.app.theme-light .newchat{background:rgba(255,255,255,.65);border-color:rgba(0,0,0,.06);box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}
-/* composer: no background panel behind it, light glass pill only */
-#composer{background:transparent;border-top:0}
-.composer-pill{background:rgba(44,44,46,.55);border-color:rgba(255,255,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
-.app.theme-light .composer-pill{background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.07);box-shadow:inset 0 1px 0 #fff}
-.attach-menu,.msg-menu-card,.reaction-pill{background:rgba(44,44,46,.92);border-color:rgba(255,255,255,.10);box-shadow:0 12px 32px rgba(0,0,0,.35)}
-.app.theme-light .attach-menu,.app.theme-light .msg-menu-card,.app.theme-light .reaction-pill{background:rgba(255,255,255,.96);border-color:rgba(0,0,0,.07)}
-/* profile: picture on clean background, no ring/shadow/panel */
-.profile-head{background:transparent}
-.profile-photo{box-shadow:none;border:0;background:transparent}
-.photo-badge{border-color:#000}
-.app.theme-light .photo-badge{border-color:#f2f2f7}
-.edit-photo-btn{background:rgba(118,118,128,.24);border:0}
-.app.theme-light .edit-photo-btn{background:rgba(118,118,128,.14);border:0}
-/* iOS grouped inset lists */
-.card{background:var(--panel);border:0;border-radius:12px;box-shadow:none}
-.card.options{border-radius:12px;padding:0 4px}
-.option-row{border-bottom:.5px solid var(--line);padding:12px 12px}
-.option-icon{background:rgba(125,107,240,.18);width:34px;height:34px;font-size:17px;border-radius:8px}
-.screen.scroll{background:transparent}
-.app.theme-light .screen.scroll{background:#f2f2f7}
-.settings-page{gap:14px}
-input,textarea{background:var(--panel);border:0;border-radius:10px}
-.app.theme-light input,.app.theme-light textarea{background:#fff}
-input:focus,textarea:focus{border:0;box-shadow:0 0 0 2px rgba(125,107,240,.45)}
-button{background:var(--accent);border-radius:12px;font-weight:600}
-button.ghost{background:var(--panel);border:0}
-.app.theme-light button.ghost{background:#fff}
-.sheet{background:#1c1c1e;border-radius:16px 16px 0 0;box-shadow:none}
-.app.theme-light .sheet{background:#f2f2f7}
-.sheet-backdrop{background:rgba(0,0,0,.45)}
-.onboard-card{background:var(--panel);border:0;backdrop-filter:none;box-shadow:none;border-radius:16px}
-.word{background:var(--panel2);border:0}
-.app.theme-light .word{background:#fff;border:0}
-.tabbar{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 8px 24px rgba(0,0,0,.35)}
-.notice-toast{background:rgba(44,44,46,.95);border:0;box-shadow:0 8px 24px rgba(0,0,0,.35)}
-.conn-banner{background:rgba(255,159,10,.14);border:0;border-radius:10px}
-.reply-banner{background:rgba(118,118,128,.2)}
-.topbar{border-bottom:0}
-.screen.scroll .topbar{background:rgba(0,0,0,.72)}
-.app.theme-light .screen.scroll .topbar{background:rgba(242,242,247,.85)}
-h2,h3{letter-spacing:-.02em}
-
-/* v11 (29 Dec 2026): voice messages, in-chat search, typing, wallpapers */
-.composer-mic{flex:none;width:40px;height:40px;min-height:40px;display:grid;place-items:center;font-size:19px;background:transparent;border:0;box-shadow:none;color:var(--text);padding:0;border-radius:50%}
-.composer-mic.recording{background:rgba(255,59,48,.18);animation:recpulse 1.2s ease-in-out infinite}
-@keyframes recpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
-.voice-msg{display:flex;align-items:center;gap:8px}
-.voice-msg audio{height:36px;max-width:220px}
-.chat-search-bar{display:flex;align-items:center;gap:6px;padding:8px 12px;background:rgba(28,28,30,.85);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
-.app.theme-light .chat-search-bar{background:rgba(242,242,247,.9)}
-.chat-search-bar input{flex:1;border-radius:10px;padding:9px 12px}
-.chat-search-bar .ghost{min-height:38px;padding:6px 10px}
-.wallpaper-swatch{min-height:40px}
-.wallpaper-swatch[data-wp="midnight"]{background:linear-gradient(180deg,#1b2450,#0b1026);color:#fff}
-.wallpaper-swatch[data-wp="violet"]{background:linear-gradient(180deg,#4c2a85,#241445);color:#fff}
-.wallpaper-swatch[data-wp="forest"]{background:linear-gradient(180deg,#175c3a,#0c2418);color:#fff}
-.wallpaper-swatch[data-wp="ember"]{background:linear-gradient(180deg,#7a3a12,#2a1408);color:#fff}
-.wallpaper-swatch[data-wp="ocean"]{background:linear-gradient(180deg,#0f4a63,#08222e);color:#fff}
-.msg.flash{outline:2px solid var(--accent);outline-offset:2px}
-
-/* ============================================================
-   v13 (29 Dec 2026, Popeye screenshots 16:53-16:54):
-   1. Top bar (back + identity) must stick while typing — JS
-      keyboard detection fixed in index.html (baseline height);
-      header/composer pinned as flex-none ends of the chat column.
-   2. No backgrounds top or bottom: header buttons, identity
-      pill and composer pill float transparent on the plain
-      background/wallpaper, hairline outline only, no bands,
-      no shadows, no blur panels behind them.
-   3. Composer: camera icon removed (Camera/Photos live in the
-      + attach card); + and mic both INSIDE the composer pill,
-      mic is a clean line SVG like the Muse composer; send ↑
-      replaces mic when text is present.
-   ============================================================ */
-.chat-topbar{flex:none;position:relative;z-index:5;background:transparent;border:0;box-shadow:none}
-#composer{flex:none;background:transparent;border:0;box-shadow:none}
-.glass-btn,.identity-pill,.newchat{background:transparent;border:1px solid rgba(255,255,255,.14);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
-.composer-pill{background:transparent;border:1px solid rgba(255,255,255,.16);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding:4px}
-.app.theme-light .glass-btn,.app.theme-light .identity-pill,.app.theme-light .newchat{background:transparent;border-color:rgba(0,0,0,.12);box-shadow:none}
-.app.theme-light .composer-pill{background:transparent;border-color:rgba(0,0,0,.14);box-shadow:none}
-.composer-plus{flex:none;width:40px;height:40px;min-height:40px;display:grid;place-items:center;background:transparent;border:0;box-shadow:none;color:var(--text);font-size:24px;font-weight:400;padding:0;border-radius:50%}
-.composer-plus:active{background:rgba(255,255,255,.08)}
-.app.theme-light .composer-plus:active{background:rgba(0,0,0,.06)}
-.composer-mic{color:var(--muted)}
-.composer-mic svg{display:block}
-.composer-mic.recording{color:#ff453a;background:rgba(255,69,58,.14)}
-.chat-search-bar{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
-.reply-banner{background:transparent;border:1px solid rgba(255,255,255,.12)}
-.app.theme-light .reply-banner{background:transparent;border-color:rgba(0,0,0,.1)}
-.attach-menu{left:12px;bottom:88px}
-
-/* ============================================================
-   v15 (29 Dec 2026, Popeye clarification): the circular glossy
-   things were FINE — that is where the glossy look comes from.
-   v14 wrongly stripped them. The background he meant is INSIDE
-   the chat: fill the screen and scroll, and a panel/band showed
-   behind the messages, distinct from the screen background.
-   Causes: (1) html inline background was navy #0a0d1c while the
-   app is pure black, so scroll/overscroll revealed a different
-   layer at the edges; light theme body stayed black under the
-   #f2f2f7 app. (2) wallpaper painted only part of the screen.
-   Fix: every layer (html/body/app/chat screen) is the SAME plain
-   background edge-to-edge, #msgs and message rows paint nothing,
-   wallpaper covers the whole chat screen behind top bar,
-   messages and composer with no panel boundaries. Glossy glass
-   circles/pills/search/tab pill restored (v10 values). Items 1
-   (top sticks while typing) and 3 (+/mic inside composer, no
-   camera) untouched.
-   ============================================================ */
-/* one plain background, every layer, no inner chat panel */
-html,body{background:#000}
-html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
-.chat-screen,.chat-topbar,#msgs,.msg-row,#composer,.chat-search-bar,
-.screen.scroll .topbar,.screen.scroll .topbar.settings-topbar{
-  background:transparent;border:0;box-shadow:none}
-#msgs{background:transparent!important;background-image:none!important;border-radius:0}
-/* glossy glass restored: back/options circles, identity pill,
-   composer pill, new-chat circle */
-.glass-btn,.identity-pill,.newchat,.composer-pill{
-  background:rgba(44,44,46,.55);border:1px solid rgba(255,255,255,.10);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.25);
-  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
-.app.theme-light .glass-btn,.app.theme-light .identity-pill,.app.theme-light .newchat{
-  background:rgba(255,255,255,.65);border-color:rgba(0,0,0,.06);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 6px 18px rgba(23,26,46,.12)}
-.app.theme-light .composer-pill{
-  background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.07);
-  box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(23,26,46,.12)}
-#composer textarea,#composer textarea:focus{background:transparent;border:0;box-shadow:none}
-.composer-plus:active{background:rgba(255,255,255,.08)}
-.app.theme-light .composer-plus:active{background:rgba(0,0,0,.06)}
-.composer-mic.recording{color:#ff453a;background:rgba(255,69,58,.14)}
-.reply-banner{background:rgba(118,118,128,.2);border:0}
-.app.theme-light .reply-banner{background:rgba(118,118,128,.14)}
-/* glossy bottom tab pill restored */
-.tabbar,.app.ios .tabbar,.app:not(.ios) .tabbar{
-  background:rgba(38,40,52,.55)!important;border:1px solid rgba(255,255,255,.14)!important;
-  backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
-  box-shadow:0 14px 40px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.18)!important}
-.app.theme-light .tabbar,.app.theme-light.ios .tabbar,.app.theme-light:not(.ios) .tabbar{
-  background:rgba(255,255,255,.65)!important;border-color:rgba(0,0,0,.06)!important;
-  box-shadow:0 14px 40px rgba(23,26,46,.18),inset 0 1px 0 rgba(255,255,255,.8)!important}
-.app .tabbar .tab,.app.ios .tabbar .tab,.app.desktop .tabbar .tab,.app.android .tabbar .tab{background:transparent;box-shadow:none;border:0;color:var(--muted)}
-.app .tabbar .tab.on,.app.ios .tabbar .tab.on,.app.desktop .tabbar .tab.on,.app.android .tabbar .tab.on{background:rgba(8,9,16,.72);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
-.app.theme-light .tabbar .tab.on,.app.theme-light.ios .tabbar .tab.on,.app.theme-light.desktop .tabbar .tab.on{background:rgba(255,255,255,.9);color:#1c1c1e;box-shadow:0 2px 8px rgba(23,26,46,.12)}
-/* search fields: iOS grey glossy fill restored */
-.search-wrap input,.chat-search-bar input{background:rgba(118,118,128,.24);border:0;border-radius:10px;box-shadow:none}
-.app.theme-light .search-wrap input,.app.theme-light .chat-search-bar input{background:rgba(118,118,128,.12)}
-.search-wrap input:focus,.chat-search-bar input:focus{box-shadow:none;border:0}
-.chat-search-bar .ghost{background:transparent;border:0;box-shadow:none}
-/* profile: picture itself plain, edit button subtle pill */
-.profile-head,.profile-photo{background:transparent;border:0;box-shadow:none}
-.edit-photo-btn{background:rgba(118,118,128,.24);border:0;box-shadow:none}
-.app.theme-light .edit-photo-btn{background:rgba(118,118,128,.14)}
-.avatar{background:#2c2c2e}
-.app.theme-light .avatar{background:#e9e9ee}
-/* wallpaper covers whole chat screen: keep top/bottom text readable on it in both themes */
-.chat-screen[style*="gradient"]{--text:#f5f5f7;--muted:#c6c6d2;color:#f5f5f7}
-.chat-screen[style*="gradient"] #composer textarea{color:#f5f5f7}
-.chat-screen[style*="gradient"] #composer textarea::placeholder{color:#c6c6d2}
-
-/* v15 overlay (Popeye precise clarification): message cards must
-   be VISIBLE scrolling behind/under the top name area and the
-   bottom composer area. Header/composer containers are fully
-   transparent overlays; only the glossy pills/circles paint.
-   #msgs is full-height edge-to-edge behind them, with top/bottom
-   padding so first/last cards are reachable clear of the pills. */
-.chat-screen{position:relative}
-#msgs{position:absolute;inset:0;z-index:1;
-  padding:calc(76px + env(safe-area-inset-top)) 16px calc(84px + env(safe-area-inset-bottom))}
-#msgs::after{content:"";flex:none;min-height:2px}
-.chat-topbar{position:absolute;top:0;left:0;right:0;z-index:10;
-  background:transparent!important;border:0!important;box-shadow:none!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;pointer-events:none}
-.chat-topbar>*{pointer-events:auto}
-#composer{position:absolute;left:0;right:0;bottom:0;z-index:10;
-  background:transparent!important;border:0!important;box-shadow:none!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;pointer-events:none}
-#composer>*{pointer-events:auto}
-.chat-search-bar{position:absolute;top:calc(72px + env(safe-area-inset-top));left:0;right:0;z-index:9;background:transparent}
-.reply-banner{position:absolute;left:14px;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:9;margin:0}
-.chat-screen .empty{position:absolute;inset:0;z-index:1}
-/* chat list: search + new-chat float over the scrolling list */
-.chats-screen{position:relative}
-.chats-screen>.topbar{position:absolute;top:0;left:0;right:0;z-index:10;background:transparent!important;
-  border:0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;pointer-events:none}
-.chats-screen>.topbar>*{pointer-events:auto}
-.chats-screen .chatlist{position:absolute;inset:0;z-index:1;
-  padding-top:calc(72px + env(safe-area-inset-top))}
-.chats-screen .conn-banner{position:absolute;top:calc(72px + env(safe-area-inset-top));left:14px;right:14px;z-index:9;margin:0}
-@media(min-width:900px){
-  .chats-screen .chatlist{padding-bottom:96px}
-}
-
-/* v16 (29 Dec 2026, Popeye "Perfect!" + Telegram reference):
-   home search = composer pill; compact identity pill, no ⋮
-   (tap identity -> chat options); composer = glossy + circle,
-   pill, mic circle swapping to send circle while typing. */
-.search-wrap input{height:48px;border-radius:999px;padding:0 42px 0 18px;font-size:16px;
-  background:rgba(44,44,46,.55);border:1px solid rgba(255,255,255,.10);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.25);
-  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
-.app.theme-light .search-wrap input{background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.07);
-  box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(23,26,46,.12)}
-.search-wrap{align-items:center}
-.search-clear{right:8px}
-.newchat{width:48px;height:48px;min-height:48px}
-.chat-topbar{justify-content:flex-start}
-.identity-pill{flex:none;max-width:min(72vw,320px);text-align:left;cursor:pointer;font:inherit;color:var(--text)}
-.identity-text{min-width:0}
-.identity-text b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
-#composer{display:flex;align-items:flex-end;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
-.glass-circle{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;display:grid;place-items:center;
-  background:rgba(44,44,46,.55);border:1px solid rgba(255,255,255,.10);color:var(--text);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.25);
-  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
-.app.theme-light .glass-circle{background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.07);
-  box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(23,26,46,.12)}
-.composer-plus{font-size:26px;font-weight:300;padding:0}
-.composer-pill{min-height:48px;align-items:center;padding:4px 16px}
-.composer-mic{width:48px;height:48px;color:var(--text)}
-.composer-mic.recording{color:#fff;background:#ff453a;border-color:transparent}
-.send-btn{width:48px;height:48px;min-height:48px;font-size:22px}
-@keyframes swap-in{from{transform:scale(.6) rotate(-40deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
-.swap-btn{animation:swap-in .18s ease-out}
-.attach-row{width:100%;background:transparent;border:0;color:var(--text);font:inherit;text-align:left;cursor:pointer}
-
-/* v17 (29 Dec 2026): accessory pill still there with textarea ->
-   composer is contenteditable (no form control, no iOS ^ v ✓
-   accessory). Row inset 16px to match accessory pill width
-   Popeye liked; home search row same inset. */
-#composer{padding-left:16px;padding-right:16px}
-.chats-screen>.topbar{padding-left:16px;padding-right:16px}
-.composer-edit{flex:1;min-width:0;outline:none;border:0;background:transparent;
-  color:var(--text);font:inherit;font-size:16px;line-height:1.35;
-  padding:10px 2px;min-height:24px;max-height:124px;overflow-y:auto;
-  white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
-.composer-edit.is-empty::before{content:attr(data-placeholder);color:var(--muted);
-  pointer-events:none}
-.chat-screen[style*="gradient"] .composer-edit{color:#f5f5f7}
-.chat-screen[style*="gradient"] .composer-edit.is-empty::before{color:#c6c6d2}
-
-/* v18 (29 Dec 2026): accessory pill everywhere -> every text
-   entry is a contenteditable .edit-field, zero form controls
-   in the DOM on any screen. Same look as the inputs they
-   replaced. */
-.edit-field{width:100%;background:rgba(118,118,128,.22);border:0;border-radius:10px;
-  color:var(--text);padding:12px;font-size:16px;line-height:1.35;outline:none;
-  min-height:44px;white-space:pre-wrap;word-break:break-word;overflow-y:auto;
-  -webkit-user-select:text;user-select:text;cursor:text}
-.edit-field:focus{box-shadow:0 0 0 2px rgba(125,107,240,.45)}
-.edit-field.is-empty::before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
-.app.theme-light .edit-field{background:#fff;color:#171a2e}
-.edit-multiline{min-height:96px;max-height:180px}
-.search-wrap .edit-field{flex:1;height:48px;min-height:48px;border-radius:999px;
-  padding:12px 42px 12px 18px;font-size:16px;white-space:nowrap;overflow:hidden;
-  background:rgba(44,44,46,.55);border:1px solid rgba(255,255,255,.10);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.25);
-  backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
-.app.theme-light .search-wrap .edit-field{background:rgba(255,255,255,.8);border-color:rgba(0,0,0,.07);
-  box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(23,26,46,.12)}
-.search-wrap .edit-field:focus{box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.25)}
-.chat-search-bar .edit-field{flex:1;border-radius:999px;padding:10px 16px;min-height:42px;
-  white-space:nowrap;overflow:hidden;background:rgba(118,118,128,.24)}
-.app.theme-light .chat-search-bar .edit-field{background:rgba(255,255,255,.85)}
-.settings-page .edit-field,.sheet .edit-field{flex:1}
-
-/* v19 (29 Dec 2026, Popeye likes Muse composer reply): replying
-   morphs composer into one rounded glass card — reply header
-   inside top, text below, + bottom-left, mic/send bottom-right.
-   Normal pill composer untouched when not replying. */
-#composer.replying{display:grid;left:16px;right:16px;
-  bottom:calc(8px + env(safe-area-inset-bottom)*0.15);
-  grid-template-columns:auto 1fr auto;align-items:end;column-gap:8px;row-gap:2px;
-  grid-template-areas:"head head head" "edit edit edit" "plus . action";
-  padding:10px 12px 10px;border-radius:28px;
-  background:rgba(44,44,46,.72)!important;border:1px solid rgba(255,255,255,.10)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 10px 30px rgba(0,0,0,.35)!important;
-  backdrop-filter:blur(22px) saturate(180%)!important;-webkit-backdrop-filter:blur(22px) saturate(180%)!important;
-  animation:swap-in .18s ease-out}
-.app.theme-light #composer.replying{background:rgba(255,255,255,.85)!important;
-  border-color:rgba(0,0,0,.07)!important;box-shadow:inset 0 1px 0 #fff,0 10px 30px rgba(23,26,46,.16)!important}
-.reply-card-head{grid-area:head;display:flex;align-items:flex-start;gap:8px;
-  background:rgba(118,118,128,.22);border-radius:16px;padding:8px 8px 8px 14px;margin-bottom:6px}
-.app.theme-light .reply-card-head{background:rgba(118,118,128,.14)}
-.reply-card-text{flex:1;min-width:0}
-.reply-card-title{font-size:13px;color:var(--muted);line-height:1.3}
-.reply-card-quote{font-size:15px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.reply-card-close{flex:none;width:32px;height:32px;min-height:32px;border:0;border-radius:50%;
-  background:transparent;color:var(--muted);font-size:15px;display:grid;place-items:center;cursor:pointer}
-#composer.replying .composer-pill{grid-area:edit;background:transparent!important;border:0!important;
-  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  min-height:0;padding:2px 6px}
-#composer.replying .composer-edit{padding:8px 2px;max-height:110px}
-#composer.replying .composer-plus{grid-area:plus;background:transparent!important;border:0!important;
-  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  width:44px;height:44px;min-height:44px}
-#composer.replying>.swap-btn,#composer.replying>span{grid-area:action;justify-self:end}
-#composer.replying .composer-mic{background:transparent!important;border:0!important;
-  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  width:44px;height:44px;min-height:44px}
-#composer.replying .composer-mic.recording{background:#ff453a!important;color:#fff}
-#composer.replying .send-btn{width:44px;height:44px;min-height:44px}
-.chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(215px + env(safe-area-inset-bottom))}
-.chat-screen:has(#composer.replying) .attach-menu{bottom:calc(225px + env(safe-area-inset-bottom))}
-
-/* v19b (Popeye: "Pill also should be like how it is here"):
-   Muse composer proportions — taller rounded-rect pill/card,
-   same dark glass fill and radius in normal and reply modes. */
-.composer-pill{min-height:56px;border-radius:28px;padding:6px 18px;
-  background:rgba(36,36,38,.78);border:1px solid rgba(255,255,255,.09);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 8px 24px rgba(0,0,0,.30);
-  backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%)}
-.app.theme-light .composer-pill{background:rgba(255,255,255,.88);border-color:rgba(0,0,0,.06)}
-#composer .glass-circle{width:56px;height:56px;min-height:56px;
-  background:rgba(36,36,38,.78);border-color:rgba(255,255,255,.09)}
-.app.theme-light #composer .glass-circle{background:rgba(255,255,255,.88)}
-#composer .send-btn{width:56px;height:56px;min-height:56px}
-#composer:not(.replying).has-draft .mic-wrap{display:none}
-#composer.replying{grid-template-columns:auto 1fr auto auto;
-  grid-template-areas:"head head head head" "edit edit edit edit" "plus . mic send";
-  background:rgba(36,36,38,.82)!important;border-radius:28px}
-#composer.replying>.mic-wrap{grid-area:mic;justify-self:end}
-#composer.replying>.send-btn{grid-area:send;justify-self:end}
-#composer.replying .composer-plus,#composer.replying .composer-mic{width:44px;height:44px;min-height:44px}
-#composer.replying .send-btn{width:44px;height:44px;min-height:44px}
-
-/* v19c (Popeye: "Messages also should look like how it's here"):
-   Muse-style cards — sent = clean dark grey rounded card,
-   received = plain readable text, no bright violet bubbles.
-   Timestamp/ticks/lock subtle; quote/reaction/media kept. */
-.msg{max-width:min(86%,560px);padding:12px 16px;padding-right:34px;border-radius:24px;
-  font-size:16px;line-height:1.45;box-shadow:none}
-.msg.me{background:#2c2c2e;color:#f5f5f7;border-bottom-right-radius:24px}
-.msg.them{background:transparent;color:var(--text);border-bottom-left-radius:24px;
-  padding-left:4px;max-width:min(92%,560px)}
-.app.theme-light .msg.me{background:#e9e9eb;color:#171a2e;border:0}
-.app.theme-light .msg.them{background:transparent;color:#171a2e;border:0}
-.msg .t{font-size:11px;opacity:.5;margin-top:6px}
-.msg .t.seen{color:inherit;opacity:.75}
-.msg-dots{opacity:.35}
-.msg .quote{border-left:0;background:rgba(118,118,128,.22);border-radius:14px;
-  padding:8px 12px;margin-bottom:8px;opacity:1;font-size:14px;color:inherit}
-.app.theme-light .msg .quote{background:rgba(118,118,128,.16)}
-.msg .reaction{background:#3a3a3c;border-color:rgba(255,255,255,.12)}
-.app.theme-light .msg .reaction{background:#fff;border-color:rgba(0,0,0,.08)}
-.msg-img{border-radius:18px}
-.chat-screen[style*="gradient"] .msg.me{background:rgba(44,44,46,.88);color:#f5f5f7;
-  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.chat-screen[style*="gradient"] .msg.them{background:rgba(0,0,0,.38);color:#f5f5f7;
-  padding-left:16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-
-/* v20 (29 Dec 2026, Popeye Telegram ref): time/ticks inline on
-   the same line as the message — single-line beside the text,
-   multiline at bottom-right on the last line's baseline.
-   Composer always Muse card, even when not typing/replying. */
+#msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  display:flex;flex-direction:column;gap:8px;padding:12px 16px 18px;scrollbar-width:thin}
+#msgs::before{content:"";margin-top:auto}
+.msg-row{flex:none}
+.msg{max-width:min(78%,560px);padding:10px 14px;border-radius:20px;position:relative;
+  font-size:16px;line-height:1.35;touch-action:manipulation}
+.msg.me{margin-left:auto;background:#2c2c2e;color:#f5f5f7;border-bottom-right-radius:6px}
+.theme-light .msg.me{background:#e9e9ee;color:#1c1c1e}
+.msg.them{margin-right:auto;background:transparent;padding-left:4px}
+.chat-screen[style*="gradient"] .msg.them{background:rgba(28,28,30,.72);padding-left:14px;color:#f5f5f7}
+.msg.flash{outline:2px solid var(--accent)}
 .msg-body{display:flex;align-items:flex-end;gap:10px}
 .msg-content{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
-.msg .t{flex:none;display:inline-block;margin:0 0 1px;text-align:right;
-  font-size:11px;line-height:1.2;white-space:nowrap;opacity:.5}
-.msg{padding:10px 14px;padding-right:30px}
-.msg.them{padding-left:4px}
-.chat-screen[style*="gradient"] .msg.them{padding-left:14px}
-/* composer: empty = single Muse pill (+ inside left,
-   placeholder, mic inside right); typing/reply expands to
-   card with bottom row */
-#composer{display:grid;left:16px;right:16px;
-  bottom:calc(8px + env(safe-area-inset-bottom)*0.15);
-  grid-template-columns:auto 1fr auto auto;align-items:center;
-  column-gap:4px;row-gap:2px;min-height:56px;
-  grid-template-areas:"plus edit mic send";
-  padding:6px 12px;border-radius:28px;
-  background:rgba(36,36,38,.82)!important;border:1px solid rgba(255,255,255,.09)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 10px 30px rgba(0,0,0,.35)!important;
-  backdrop-filter:blur(22px) saturate(180%)!important;-webkit-backdrop-filter:blur(22px) saturate(180%)!important;
-  transition:min-height .18s ease-out}
-.app.theme-light #composer{background:rgba(255,255,255,.88)!important;border-color:rgba(0,0,0,.06)!important;
-  box-shadow:inset 0 1px 0 #fff,0 10px 30px rgba(23,26,46,.16)!important}
-#composer.has-draft,#composer.replying{align-items:end;padding:10px 12px;
-  grid-template-areas:"edit edit edit edit" "plus . mic send"}
-#composer.replying{grid-template-areas:"head head head head" "edit edit edit edit" "plus . mic send"}
-#composer .composer-pill{grid-area:edit;background:transparent!important;border:0!important;
-  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  min-height:0;padding:2px 6px}
-#composer .composer-edit{padding:8px 2px;max-height:110px;min-height:24px}
-#composer .composer-plus{grid-area:plus;background:transparent!important;border:0!important;
-  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  width:44px;height:44px;min-height:44px}
-#composer>.mic-wrap{grid-area:mic;justify-self:end}
-#composer>.send-btn{grid-area:send;justify-self:end;width:44px;height:44px;min-height:44px}
-#composer .composer-mic{background:transparent!important;border:0!important;
-  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
-  width:44px;height:44px;min-height:44px}
-#composer .composer-mic.recording{background:#ff453a!important;color:#fff}
-#composer.has-draft .mic-wrap{display:flex}
-#msgs{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
-.chat-screen:has(#composer.has-draft) #msgs{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
-.chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(230px + env(safe-area-inset-bottom))}
-.attach-menu{bottom:calc(96px + env(safe-area-inset-bottom))}
-.chat-screen:has(#composer.replying) .attach-menu{bottom:calc(240px + env(safe-area-inset-bottom))}
-
-/* v21 Signal-style composer (Popeye reference screenshots):
-   48px circles/pill, sticker/camera/mic inside pill when empty,
-   blue send circle outside when typing, voice hold/lock/preview. */
-#composer{display:block!important;left:0;right:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom)*0.15);
-  background:transparent!important;border:0!important;box-shadow:none!important;
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border-radius:0;min-height:0}
-.composer-row,.voice-row{display:flex;align-items:flex-end;gap:8px;width:100%}
-#composer .composer-plus{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;
-  display:grid;place-items:center;font-size:26px;font-weight:300;padding:0;color:var(--text);
-  background:rgba(44,44,46,.72)!important;border:1px solid rgba(255,255,255,.10)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 6px 18px rgba(0,0,0,.30)!important;
-  backdrop-filter:blur(18px) saturate(160%)!important;-webkit-backdrop-filter:blur(18px) saturate(160%)!important}
-.app.theme-light #composer .composer-plus{background:rgba(255,255,255,.85)!important;border-color:rgba(0,0,0,.07)!important}
-#composer .composer-pill{flex:1;min-width:0;min-height:48px;display:flex;align-items:flex-end;gap:2px;
-  padding:5px 8px 5px 16px;border-radius:24px;
-  background:rgba(28,28,30,.78)!important;border:1px solid rgba(255,255,255,.10)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 6px 18px rgba(0,0,0,.30)!important;
-  backdrop-filter:blur(18px) saturate(160%)!important;-webkit-backdrop-filter:blur(18px) saturate(160%)!important}
-.app.theme-light #composer .composer-pill{background:rgba(255,255,255,.88)!important;border-color:rgba(0,0,0,.07)!important}
-#composer .composer-edit{flex:1;min-width:0;padding:8px 2px;min-height:22px;max-height:110px;
-  font-size:17px;line-height:1.3;overflow-y:auto}
-.composer-icons{display:flex;align-items:center;gap:2px;flex:none;padding-bottom:1px}
-.composer-icon-btn{width:36px;height:36px;min-height:36px;border:0;background:transparent;box-shadow:none;
-  color:var(--text);display:grid;place-items:center;padding:0;border-radius:50%;cursor:pointer;touch-action:none}
-.composer-icon-btn:active{background:rgba(255,255,255,.10)}
-#composer .send-btn{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;border:0;
-  background:#2f6bff;color:#fff;font-size:23px;font-weight:700;display:grid;place-items:center;padding:0;
-  box-shadow:0 6px 18px rgba(47,107,255,.35)}
-#composer .send-btn.hidden{display:none}
-#composer .reply-card-head{margin:0 0 8px;border-radius:20px;padding:10px 12px;
-  background:rgba(28,28,30,.85);border:1px solid rgba(255,255,255,.10);
-  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-.app.theme-light #composer .reply-card-head{background:rgba(255,255,255,.9)}
-.emoji-menu{position:absolute;left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom));z-index:46;
-  display:flex;flex-wrap:wrap;gap:4px;padding:10px;border-radius:22px;
-  background:rgba(36,36,38,.94);border:1px solid rgba(255,255,255,.10);box-shadow:0 12px 32px rgba(0,0,0,.4)}
-.app.theme-light .emoji-menu{background:rgba(255,255,255,.96)}
-.emoji-btn{width:44px;height:44px;min-height:44px;font-size:24px;background:transparent;border:0;box-shadow:none;border-radius:12px}
-.voice-bar{flex:1;min-width:0;min-height:48px;display:flex;align-items:center;gap:10px;padding:5px 16px;
-  border-radius:24px;background:rgba(28,28,30,.85);border:1px solid rgba(255,255,255,.10);color:#f5f5f7;
-  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-.app.theme-light .voice-bar{background:rgba(255,255,255,.92);color:#1c1c1e}
-.voice-dot{flex:none;width:10px;height:10px;border-radius:50%;background:#ff453a;animation:recpulse 1.2s ease-in-out infinite}
-.voice-timer{font-size:17px;font-variant-numeric:tabular-nums;flex:none}
-.voice-slide{margin-left:auto;color:var(--muted);font-size:16px;white-space:nowrap}
-.voice-mic-big{flex:none;width:76px;height:76px;border-radius:50%;background:#ff3b30;color:#fff;
-  display:grid;place-items:center;box-shadow:0 10px 28px rgba(255,59,48,.45);margin-bottom:-6px}
-.voice-lock-hint{position:absolute;right:22px;bottom:calc(104px + env(safe-area-inset-bottom));z-index:47;
-  width:44px;padding:10px 0 6px;border-radius:22px;display:flex;flex-direction:column;align-items:center;gap:2px;
-  background:rgba(44,44,46,.9);color:#f5f5f7;border:1px solid rgba(255,255,255,.10)}
-.voice-cancel{margin-left:auto;background:transparent;border:0;box-shadow:none;color:#ff453a;
-  font-size:17px;font-weight:600;padding:6px 2px;cursor:pointer}
-.voice-stop{background:rgba(255,69,58,.16);border:0;box-shadow:none;color:#ff453a;width:36px;height:36px;
-  min-height:36px;border-radius:50%;font-size:14px;display:grid;place-items:center;cursor:pointer}
-.voice-trash{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;border:0;
-  background:#ff3b30;color:#fff;display:grid;place-items:center;padding:0;cursor:pointer}
-.voice-play{flex:none;width:36px;height:36px;min-height:36px;border:0;background:transparent;box-shadow:none;
-  color:inherit;font-size:16px;display:grid;place-items:center;cursor:pointer}
-.voice-wave{flex:1;min-width:0;display:flex;align-items:center;gap:2px;overflow:hidden}
-.wave-bar{flex:none;width:2.5px;border-radius:2px;background:currentColor;opacity:.55}
-.chat-screen:has(#composer) #msgs{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
-.chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
-.attach-menu{bottom:calc(72px + env(safe-area-inset-bottom))}
-
-#composer .composer-pill,.voice-bar{box-sizing:border-box}
-#composer .composer-edit{padding:6px 2px}
-.composer-icon-btn{width:34px;height:34px;min-height:34px}
-.composer-icons{padding-bottom:0}
-
-#composer.replying{display:block!important;left:0;right:0;padding:8px 12px calc(8px + env(safe-area-inset-bottom)*0.15);
-  background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0}
-#composer.replying .composer-plus{width:48px;height:48px;min-height:48px}
-#composer.replying .composer-pill{min-height:48px}
-.chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(150px + env(safe-area-inset-bottom))}
-.voice-bar{height:48px;padding-top:0;padding-bottom:0}
-.voice-stop{width:32px;height:32px;min-height:32px}
-.voice-cancel{padding:2px}
-
-/* v22: no message ⋮ (long-press / right-click), stickers, GIFs */
-.msg{padding-right:14px}
-.msg.sticker-msg{background:transparent!important;box-shadow:none;padding:2px 4px;max-width:min(62%,240px)}
-.msg.sticker-msg .msg-body{align-items:flex-end}
+.msg .t{flex:none;font-size:11px;line-height:1.2;white-space:nowrap;opacity:.5}
+.msg .t.seen{color:#64b5ff;opacity:.9}
+.quote{display:block;border-left:3px solid var(--accent);padding:4px 8px;margin-bottom:6px;
+  background:rgba(120,120,128,.18);border-radius:8px;font-size:13px;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.reaction{position:absolute;bottom:-10px;right:10px;background:var(--panel2);
+  border:1px solid var(--line);border-radius:999px;padding:1px 7px;font-size:13px}
+.msg-img{display:block;max-width:min(280px,100%);height:auto;border-radius:16px}
+.msg.sticker-msg{background:transparent;box-shadow:none;padding:2px 4px;max-width:min(62%,240px)}
 .msg.sticker-msg .t{background:rgba(118,118,128,.38);color:#fff;border-radius:999px;padding:2px 8px;opacity:1}
-.app.theme-light .msg.sticker-msg .t{background:rgba(0,0,0,.35)}
 .sticker-img{display:block;width:168px;max-width:100%;height:auto;filter:drop-shadow(0 6px 14px rgba(0,0,0,.35))}
 .msg.gif-msg{padding:6px}
 .gif-wrap{position:relative;display:inline-block}
 .gif-img{display:block;width:220px;max-width:100%;height:auto;border-radius:16px}
-.gif-badge{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.65);color:#fff;font-size:10px;font-weight:800;letter-spacing:1px;padding:2px 7px;border-radius:6px}
-.picker-panel{position:absolute;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:46;
-  border-radius:24px;padding:12px;background:rgba(44,44,46,.94);border:1px solid rgba(255,255,255,.10);
-  box-shadow:0 16px 40px rgba(0,0,0,.45);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
-  max-height:min(60vh,500px);display:flex;flex-direction:column}
-.app.theme-light .picker-panel{background:rgba(255,255,255,.96);border-color:rgba(0,0,0,.07)}
-.chat-screen:has(#composer.replying) .picker-panel{bottom:calc(150px + env(safe-area-inset-bottom))}
-.picker-tabs{display:flex;gap:6px;align-items:center;overflow-x:auto;padding-bottom:10px;scrollbar-width:none}
-.picker-tabs::-webkit-scrollbar{display:none}
-.picker-tab{flex:none;border:0;box-shadow:none;background:rgba(118,118,128,.22);color:inherit;
-  font-size:14px;font-weight:600;padding:7px 13px;border-radius:999px;cursor:pointer;min-height:34px}
-.picker-tab.active{background:#0a84ff;color:#fff}
-.picker-title{flex:none;font-weight:700;font-size:16px;padding:0 4px}
-.picker-close{margin-left:auto;flex:none;width:34px;height:34px;min-height:34px;border:0;box-shadow:none;
-  border-radius:50%;background:rgba(118,118,128,.22);color:inherit;font-size:15px;cursor:pointer}
-.sticker-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;overflow-y:auto;padding:2px}
-.sticker-btn{border:0;box-shadow:none;background:transparent;color:inherit;cursor:pointer;padding:4px;
-  display:flex;flex-direction:column;align-items:center;gap:3px;border-radius:18px;min-height:0}
-.sticker-btn:active{background:rgba(118,118,128,.22)}
-.sticker-btn img{width:100%;max-width:96px;height:auto;filter:drop-shadow(0 4px 10px rgba(0,0,0,.3))}
-.sticker-btn span{font-size:11px;opacity:.75;font-weight:600}
-.gif-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;overflow-y:auto;padding:2px}
-.gif-btn{border:0;box-shadow:none;background:transparent;color:inherit;cursor:pointer;padding:2px;
-  display:flex;flex-direction:column;align-items:center;gap:3px;border-radius:16px;min-height:0}
-.gif-btn:active{background:rgba(118,118,128,.22)}
-.gif-btn img{width:100%;height:auto;border-radius:14px}
-.gif-btn span{font-size:11px;opacity:.75;font-weight:600}
-@media(max-width:380px){.sticker-grid,.gif-grid{grid-template-columns:repeat(3,1fr);gap:6px}}
-.picker-panel{height:min(56vh,460px)}
-.sticker-grid,.gif-grid{flex:1;min-height:0;align-content:start}
-.msg.gif-msg{max-width:min(68%,252px)}
-.gif-img{width:100%}
-.gif-badge{top:8px;bottom:auto}
-.sticker-btn,.gif-btn{height:auto}
-.picker-panel{height:auto;max-height:min(60vh,500px)}
+.gif-badge{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.65);color:#fff;
+  font-size:10px;font-weight:800;letter-spacing:1px;padding:2px 7px;border-radius:6px}
+.voice-msg{display:flex;align-items:center;gap:8px}
+.voice-msg audio{max-width:220px;height:36px}
 
-/* v23 WA-style sticker/GIF tray: replaces the keyboard area,
-   composer rides on top of it. Signal composer untouched. */
-.tray{position:absolute;left:0;right:0;bottom:0;z-index:46;
-  height:min(58dvh,540px);display:flex;flex-direction:column;
-  background:#1c1c1e;border-top:1px solid rgba(255,255,255,.10);
-  border-radius:24px 24px 0 0;box-shadow:0 -16px 40px rgba(0,0,0,.45);
-  padding:6px 12px calc(8px + env(safe-area-inset-bottom)*0.35);
-  animation:trayup .22s ease-out}
-@keyframes trayup{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
-.app.theme-light .tray{background:#f2f2f7;border-top-color:rgba(0,0,0,.08)}
-.chat-screen:has(.tray) #composer{bottom:min(58dvh,540px)}
-.chat-screen:has(.tray) #msgs{padding-bottom:calc(min(58dvh,540px) + 84px + env(safe-area-inset-bottom))}
-.chat-screen:has(.tray) .attach-menu{bottom:calc(min(58dvh,540px) + 72px + env(safe-area-inset-bottom))}
-.tray-handle{flex:none;width:44px;height:5px;border-radius:3px;margin:2px auto 8px;
-  background:rgba(235,235,245,.35);cursor:grab;touch-action:none}
-.app.theme-light .tray-handle{background:rgba(60,60,67,.3)}
-.tray-top{flex:none;display:flex;align-items:center;justify-content:center;position:relative;padding-bottom:10px}
-.tray-segment{display:flex;background:rgba(118,118,128,.28);border-radius:999px;padding:3px}
-.tray-seg{border:0;box-shadow:none;background:transparent;color:inherit;cursor:pointer;
-  min-width:92px;height:36px;min-height:36px;border-radius:999px;font-size:15px;font-weight:800;
-  letter-spacing:.5px;display:grid;place-items:center;padding:0 18px}
-.tray-seg.active{background:#3a3a3c;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.35)}
-.app.theme-light .tray-seg.active{background:#fff;color:#1c1c1e}
-.tray-close{position:absolute;right:0;top:0;width:36px;height:36px;min-height:36px;border:0;
-  box-shadow:none;border-radius:50%;background:rgba(118,118,128,.24);color:inherit;
-  font-size:15px;cursor:pointer}
-.tray-searchrow{flex:none;display:flex;gap:8px;align-items:center;overflow-x:auto;
-  padding-bottom:12px;scrollbar-width:none}
-.tray-searchrow::-webkit-scrollbar{display:none}
-.tray-search{flex:none;display:flex;align-items:center;gap:6px;width:150px;
-  background:rgba(118,118,128,.24);border-radius:999px;padding:0 14px;height:40px}
-.tray-search .edit-field{flex:1;min-width:0;font-size:16px;outline:none;white-space:nowrap;overflow:hidden}
-.tray-chip{flex:none;border:0;box-shadow:none;background:rgba(118,118,128,.24);color:inherit;
-  font-size:15px;font-weight:600;padding:0 16px;height:40px;min-height:40px;
-  border-radius:999px;cursor:pointer}
-.tray-chip.active{background:#0a84ff;color:#fff}
-.tray-grid{flex:1;min-height:0;overflow-y:auto;display:grid;align-content:start;
-  padding:2px 2px 10px;scrollbar-width:thin}
-.sticker-tray-grid{grid-template-columns:repeat(5,1fr);gap:8px}
-.gif-tray-grid{grid-template-columns:repeat(3,1fr);gap:10px}
-.sticker-cell{position:relative}
-.sticker-cell .sticker-btn{width:100%;padding:2px}
-.sticker-cell .sticker-btn img{max-width:100%}
-.sticker-star{position:absolute;top:0;right:0;width:26px;height:26px;min-height:26px;
-  border:0;box-shadow:none;background:rgba(0,0,0,.35);color:#fff;border-radius:50%;
-  font-size:14px;cursor:pointer;display:grid;place-items:center;padding:0}
-.sticker-star.on{color:#facc15}
-.create-tile{border:0;box-shadow:none;background:rgba(118,118,128,.18);color:inherit;
-  border-radius:18px;cursor:pointer;min-height:76px;display:flex;flex-direction:column;
-  align-items:center;justify-content:center;gap:5px;font-size:13px;font-weight:600;padding:8px 4px}
-.create-plus{width:34px;height:34px;border-radius:10px;background:#0a84ff;color:#fff;
-  display:grid;place-items:center;font-size:20px;font-weight:700}
-.tray-empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:36px 24px;font-size:15px}
-.tray-gif-area{flex:1;min-height:0;display:flex;flex-direction:column}
-.tray-status{flex:none;color:var(--muted);font-size:13px;text-align:center;padding:0 12px 10px}
-.gif-masonry{flex:1;min-height:0;overflow-y:auto;columns:3;column-gap:8px;padding:2px}
-.gif-cell{display:block;width:100%;border:0;box-shadow:none;background:transparent;
-  padding:0 0 8px;cursor:pointer;break-inside:avoid;min-height:0}
+/* ---------- composer (Signal style, in flow) ---------- */
+#composer{flex:none;padding:8px 12px calc(8px + var(--safe-bottom)*.35);background:transparent}
+.composer-row,.voice-row{display:flex;align-items:flex-end;gap:8px;width:100%}
+#composer .composer-plus{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;
+  display:grid;place-items:center;font-size:26px;font-weight:300;padding:0;
+  background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.composer-pill{flex:1;min-width:0;min-height:48px;display:flex;align-items:flex-end;gap:2px;
+  padding:5px 8px 5px 16px;border-radius:24px;
+  background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.composer-edit{flex:1;min-width:0;position:relative;outline:none;padding:6px 2px;
+  min-height:22px;max-height:110px;overflow-y:auto;font-size:17px;line-height:1.3;
+  white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.composer-edit.is-empty::before{content:attr(data-placeholder);position:absolute;left:2px;top:6px;
+  color:var(--muted);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:calc(100% - 4px)}
+.composer-icons{display:flex;align-items:center;gap:2px;flex:none}
+.composer-icon-btn{width:34px;height:34px;min-height:34px;border:0;background:transparent;
+  box-shadow:none;display:grid;place-items:center;padding:0;border-radius:50%;cursor:pointer;
+  touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.composer-icon-btn:active{background:rgba(120,120,128,.25)}
+#composer .send-btn{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;border:0;
+  background:var(--accent);color:#fff;font-size:23px;font-weight:700;display:grid;
+  place-items:center;padding:0;box-shadow:0 6px 18px rgba(47,107,255,.35)}
+.reply-card-head{display:flex;align-items:center;gap:10px;margin:0 0 8px;border-radius:20px;
+  padding:10px 12px;background:var(--glass);border:1px solid var(--glass-border)}
+.reply-card-text{flex:1;min-width:0}
+.reply-card-title{font-size:13px;font-weight:700;color:var(--accent)}
+.reply-card-quote{font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reply-card-close{flex:none;width:32px;height:32px;min-height:32px;border-radius:50%;border:0;
+  background:rgba(120,120,128,.25);padding:0}
+
+/* voice states */
+.voice-bar{flex:1;min-width:0;height:48px;display:flex;align-items:center;gap:10px;
+  padding:0 16px;border-radius:24px;background:var(--glass);
+  border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.voice-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--danger);
+  animation:recpulse 1.2s ease-in-out infinite}
+@keyframes recpulse{50%{opacity:.35}}
+.voice-timer{font-size:17px;font-variant-numeric:tabular-nums;flex:none}
+.voice-slide{margin-left:auto;color:var(--muted);font-size:16px;white-space:nowrap}
+.voice-mic-big{flex:none;width:76px;height:76px;border-radius:50%;background:#ff3b30;color:#fff;
+  display:grid;place-items:center;box-shadow:0 10px 28px rgba(255,59,48,.45);margin-bottom:-6px}
+.voice-lock-hint{position:absolute;right:22px;bottom:120px;z-index:47;width:44px;
+  padding:10px 0 6px;border-radius:22px;display:flex;flex-direction:column;align-items:center;gap:2px;
+  background:var(--glass);border:1px solid var(--glass-border)}
+.voice-cancel{margin-left:auto;background:transparent;border:0;box-shadow:none;
+  color:var(--danger);font-size:17px;font-weight:600;padding:2px;cursor:pointer}
+.voice-stop{flex:none;width:32px;height:32px;min-height:32px;border-radius:50%;border:0;
+  background:rgba(255,69,58,.16);color:var(--danger);display:grid;place-items:center;padding:0}
+.voice-trash{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;border:0;
+  background:#ff3b30;color:#fff;display:grid;place-items:center;padding:0}
+.voice-play{flex:none;width:36px;height:36px;min-height:36px;border:0;background:transparent;
+  box-shadow:none;font-size:16px;display:grid;place-items:center;padding:0}
+.voice-wave{flex:1;min-width:0;display:flex;align-items:center;gap:2px;overflow:hidden}
+.wave-bar{flex:none;width:2.5px;border-radius:2px;background:currentColor;opacity:.55}
+#composer button,.voice-row,.tray button,.tray img,.tray-nav,.tray-chip,.tray-attrib{
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+/* ---------- overlays: attach, tray, sheets, menus ---------- */
+.attach-menu{position:absolute;left:12px;bottom:calc(72px + var(--safe-bottom));z-index:45;
+  width:210px;padding:8px;border-radius:22px;background:var(--panel);
+  border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.attach-row{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;
+  box-shadow:none;padding:12px;border-radius:14px;font-size:16px;text-align:left}
+.attach-row:active{background:var(--panel2)}
+.attach-icon{font-size:22px}
+.picker-panel,.emoji-menu{position:absolute;left:12px;right:12px;
+  bottom:calc(84px + var(--safe-bottom));z-index:46;border-radius:24px;padding:12px;
+  background:var(--panel);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.45)}
+.emoji-menu{display:flex;flex-wrap:wrap;gap:4px}
+.emoji-btn{width:44px;height:44px;min-height:44px;font-size:24px;background:transparent;
+  border:0;box-shadow:none;border-radius:12px;padding:0}
+
+.tray{position:absolute;left:0;right:0;bottom:0;z-index:46;height:min(58dvh,540px);
+  display:flex;flex-direction:column;padding:6px 12px calc(8px + var(--safe-bottom));
+  background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;
+  box-shadow:0 -12px 40px rgba(0,0,0,.4)}
+.chat-screen:has(.tray) #composer{margin-bottom:min(58dvh,540px)}
+.tray-handle{flex:none;width:40px;height:5px;border-radius:99px;background:rgba(120,120,128,.5);
+  margin:2px auto 8px}
+.tray-top{flex:none;display:flex;align-items:center;gap:10px}
+.tray-segment{flex:1;display:flex;background:rgba(120,120,128,.22);border-radius:999px;padding:3px}
+.tray-seg{flex:1;border:0;background:transparent;box-shadow:none;border-radius:999px;
+  padding:7px 0;font-weight:600;color:var(--muted)}
+.tray-seg.active{background:var(--panel2);color:var(--text)}
+.tray-close{flex:none;width:34px;height:34px;min-height:34px;border-radius:50%;border:0;
+  background:rgba(120,120,128,.25);padding:0}
+.tray-searchrow{flex:none;display:flex;gap:8px;align-items:center;padding:10px 0 6px;
+  overflow-x:auto;scrollbar-width:none}
+.tray-search{flex:1;min-width:140px;display:flex;align-items:center;gap:6px}
+.tray-search .edit-field{padding:9px 16px}
+.tray-chip{flex:none;border:0;background:rgba(120,120,128,.22);box-shadow:none;
+  border-radius:999px;padding:8px 14px;font-size:14px}
+.tray-chip.create-send{background:var(--accent);color:#fff}
+.tray-status,.tray-empty{flex:1;display:grid;place-items:center;color:var(--muted);text-align:center;padding:16px}
+.tray-gif-area{flex:1;min-height:0;overflow-y:auto}
+.gif-masonry{columns:3;column-gap:6px}
+.gif-cell{display:block;width:100%;margin:0 0 6px;padding:0;border:0;background:transparent;
+  box-shadow:none;border-radius:14px;overflow:hidden;break-inside:avoid}
 .gif-cell img{display:block;width:100%;height:auto;border-radius:14px;background:rgba(118,118,128,.18)}
+.sticker-tray-grid,.tray-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;
+  overflow-y:auto;align-content:start;padding:6px 0}
+.gif-tray-grid{display:block}
+.sticker-cell{position:relative}
+.sticker-btn{width:100%;aspect-ratio:1;border:0;background:rgba(120,120,128,.14);box-shadow:none;
+  border-radius:16px;padding:6px;display:grid;place-items:center}
+.sticker-btn img{width:100%;height:100%;object-fit:contain}
+.gsticker-section{flex:none;height:196px;display:flex;flex-direction:column}
+.gsticker-grid{flex:1;min-height:0}
+.sticker-star{position:absolute;right:2px;top:2px;width:26px;height:26px;min-height:26px;
+  border:0;background:rgba(0,0,0,.35);color:#ffd60a;border-radius:50%;padding:0;font-size:13px}
+.create-tile{aspect-ratio:1;border:1.5px dashed rgba(120,120,128,.6);background:transparent;
+  box-shadow:none;border-radius:16px;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:2px;font-size:12px;color:var(--muted)}
+.create-plus{font-size:26px;color:var(--accent)}
 .tray-bottom{flex:none;display:flex;align-items:center;gap:4px;overflow-x:auto;
   padding-top:8px;scrollbar-width:none}
-.tray-bottom::-webkit-scrollbar{display:none}
-.tray-nav{flex:none;width:46px;height:42px;min-height:42px;border:0;box-shadow:none;
-  background:transparent;color:inherit;font-size:21px;border-radius:12px;cursor:pointer;
-  display:grid;place-items:center;padding:0}
+.tray-nav{flex:none;width:42px;height:42px;min-height:42px;border:0;box-shadow:none;
+  background:transparent;font-size:21px;border-radius:12px;display:grid;place-items:center;padding:0}
 .tray-nav.active{background:rgba(118,118,128,.32)}
+.tray-attrib{flex:none;text-align:center;font-size:11px;letter-spacing:1px;
+  color:var(--muted);padding-top:6px;font-weight:600}
 .create-panel{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;
   align-items:center;gap:12px;padding:2px 2px 10px}
 .create-head{align-self:stretch;display:flex;align-items:center;gap:12px}
 .create-preview{width:150px;height:150px;filter:drop-shadow(0 8px 18px rgba(0,0,0,.4))}
-.create-field{width:min(320px,90%);background:rgba(118,118,128,.24);border-radius:999px;
-  padding:10px 18px}
-.create-field .edit-field{font-size:17px;outline:none;text-align:center}
+.create-field{width:min(320px,90%)}
+.create-field .edit-field{text-align:center;font-size:17px}
 .create-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
 .create-label{font-size:13px;color:var(--muted);font-weight:700;width:38px;text-align:right}
-.colour-dot{width:34px;height:34px;min-height:34px;border-radius:50%;cursor:pointer;
-  border:2px solid rgba(255,255,255,.25);box-shadow:none;padding:0}
+.colour-dot{width:34px;height:34px;min-height:34px;border-radius:50%;padding:0;
+  border:2px solid rgba(255,255,255,.25);box-shadow:none}
 .colour-dot.active{border-color:#0a84ff;transform:scale(1.12)}
 .create-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.create-send{background:#0a84ff!important;color:#fff!important}
-@media(max-width:380px){.sticker-tray-grid{gap:5px}.tray-seg{min-width:80px}}
-.tray-search .edit-field,.create-field .edit-field{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;min-height:0}
-.tray-nav{width:42px}
-.gsticker-section{flex:none;max-height:38%;display:flex;flex-direction:column}
-.gsticker-head{flex:none;font-size:13px;font-weight:700;color:var(--muted);padding:0 4px 6px}
-.gsticker-grid{overflow-y:auto}
-.gsticker-btn img{width:100%;height:auto}
-.tray-attrib{flex:none;text-align:center;font-size:11px;letter-spacing:1px;
-  color:var(--muted);padding-top:6px;font-weight:600}
-.gif-cell,.gsticker-btn,.create-tile{height:auto}
-.gif-masonry{column-fill:balance}
-.gsticker-btn img{aspect-ratio:1;object-fit:contain}
-.gif-cell img{height:auto}
-.tray-grid{grid-auto-rows:max-content}
-.gsticker-section{flex:none;height:196px;max-height:none}
-.gsticker-grid{flex:1;min-height:0}
 
-/* v25: voice hold selection/callout fix + locked redesign + tray pin
-   v26: NEVER put user-select:none on #composer/.tray themselves —
-   on iOS an ancestor with -webkit-user-select:none breaks the
-   contenteditable inside it (tap does nothing, can't type).
-   Scope it to the non-editable controls only. */
-#composer button,.voice-row,.voice-bar,.voice-slide,.voice-timer,.mic-btn,.composer-icon-btn,
-.tray button,.tray img,.tray-nav,.tray-chips,.tray-attrib{
-  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-#composer .composer-edit,.tray .edit-field,.edit-field{
-  -webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
-.mic-btn,.voice-row,.voice-mic-big{touch-action:none}
-.voice-bar.locked{gap:12px;padding:5px 8px 5px 16px}
-.voice-stop{flex:none;width:38px;height:38px;min-height:38px;border-radius:50%;
-  background:#ff453a;color:#fff;display:grid;place-items:center;
-  box-shadow:0 2px 10px rgba(255,69,58,.45)}
-.voice-stop:active{transform:scale(.94)}
-.voice-cancel{font-size:16px;font-weight:600;padding:8px 10px}
-/* v25 root cause: :has(#composer) out-specifies :has(.tray), so tray
-   bottom padding never applied and latest hid under tray. */
-.chat-screen:has(#composer):has(.tray) #msgs{padding-bottom:calc(min(58dvh,540px) + 84px + env(safe-area-inset-bottom))}
+.sheet-backdrop{position:fixed;inset:0;z-index:50;background:rgba(3,4,10,.72);
+  display:flex;align-items:flex-end;justify-content:center}
+.sheet{width:min(560px,100%);max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
+  background:var(--panel);border-radius:26px 26px 0 0;padding:14px 18px calc(18px + var(--safe-bottom));
+  display:flex;flex-direction:column;gap:10px}
+.sheet::before{content:"";width:40px;height:5px;border-radius:99px;
+  background:rgba(120,120,128,.5);margin:0 auto 4px;flex:none}
+.msg-menu-backdrop{position:fixed;inset:0;z-index:60;background:rgba(3,4,10,.35)}
+.msg-menu-wrap{position:fixed;z-index:61;width:260px;max-width:calc(100vw - 16px);
+  display:flex;flex-direction:column;gap:8px}
+.reaction-pill{display:flex;justify-content:space-between;padding:6px 10px;border-radius:999px;
+  background:var(--panel);border:1px solid var(--line);box-shadow:0 12px 32px rgba(0,0,0,.4)}
+.reaction-btn{border:0;background:transparent;box-shadow:none;font-size:24px;padding:4px;border-radius:50%}
+.msg-menu-card{background:var(--panel);border:1px solid var(--line);border-radius:20px;
+  padding:6px;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.msg-menu-row{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;
+  box-shadow:none;padding:11px 12px;border-radius:14px;font-size:16px;text-align:left}
+.msg-menu-row:active{background:var(--panel2)}
+.msg-menu-row.danger-row{color:var(--danger)}
+.msg-menu-icon{width:24px;text-align:center}
+.msg-info{font-size:14px}
 
-/* v30 freeze-the-top (Popeye video 31 Dec): header ghosting,
-   black top region, app jumping during keyboard animation.
-   .app NEVER moves: full height, top:0, in every state.
-   Keyboard handled only at bottom via --kb (JS: layout-(offsetTop+vv.height), pan counted once).
-   No transform on any ancestor of the editable (v29 caret fix
-   kept). Backdrop-filter off header/composer pills while the
-   keyboard animates (kb-anim) — solid fill instead, no ghost
-   repaint; glossy blur returns when settled. */
-@media (max-width:899px){
-  html,body{position:fixed;inset:0;overflow:hidden}
-  .app{position:fixed;top:0!important;left:0;right:0;bottom:auto;
-    height:100dvh;transform:none}
-  /* standalone: document-flow root (v6: fixed+100vh clips at the
-     safe-area boundary, composer gone). Flow root top never
-     moves either — same freeze, proven bottom reach. */
-  html.is-standalone,html.is-standalone body{position:relative;inset:auto;height:100vh;overflow:hidden}
-  html.is-standalone .app{position:relative;top:auto!important;left:auto;right:auto;height:100vh}
-  #composer{bottom:var(--kb,0px)}
-  .chat-screen:has(#composer) #msgs{padding-bottom:calc(84px + env(safe-area-inset-bottom) + var(--kb,0px))}
-  .chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(150px + env(safe-area-inset-bottom) + var(--kb,0px))}
-  .chat-screen:has(#composer):has(.tray) #msgs{padding-bottom:calc(min(58dvh,540px) + 84px + env(safe-area-inset-bottom))}
-  .chat-screen:has(.tray) #composer{bottom:min(58dvh,540px)}
-  .attach-menu{bottom:calc(72px + env(safe-area-inset-bottom) + var(--kb,0px))}
-  .picker-panel,.emoji-menu{bottom:calc(84px + env(safe-area-inset-bottom) + var(--kb,0px))}
-  .reply-banner{bottom:calc(84px + env(safe-area-inset-bottom) + var(--kb,0px))}
-  .voice-lock-hint{bottom:calc(104px + env(safe-area-inset-bottom) + var(--kb,0px))}
-  html.kb-open .tabbar{visibility:hidden}
-  .screen.scroll{padding-bottom:calc(96px + env(safe-area-inset-bottom) + var(--kb,0px))}
-  .sheet{margin-bottom:var(--kb,0px)}
-  html.kb-anim #composer .composer-plus,html.kb-anim #composer .composer-pill{
-    backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-}
+/* ---------- settings / profile / options ---------- */
+.settings-topbar{justify-content:flex-start}
+.profile-head{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0 18px;text-align:center}
+.profile-photo{position:relative;width:104px;height:104px;border-radius:50%;overflow:hidden}
+.profile-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.photo-badge{position:absolute;right:2px;bottom:2px;width:34px;height:34px;border-radius:50%;
+  background:var(--accent);color:#fff;display:grid;place-items:center;font-size:16px;
+  border:2px solid var(--bg)}
+.profile-title{font-size:24px;font-weight:700}
+.card,.options{background:var(--panel);border:1px solid var(--line);border-radius:20px;
+  padding:6px 14px;margin:0 0 14px}
+.option-row{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;
+  box-shadow:none;padding:13px 2px;border-radius:0;font-size:16px;text-align:left;
+  border-bottom:1px solid var(--line);cursor:pointer;touch-action:manipulation}
+.option-row:last-child{border-bottom:0}
+.option-row:active{background:var(--panel2)}
+.option-icon{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
+  background:var(--panel2);font-size:18px}
+.chev{margin-left:auto;color:var(--muted)}
+.settings-page{padding-top:6px}
+.edit-photo-btn{align-self:center}
+.wallpaper-swatch{width:52px;height:52px;min-height:52px;border-radius:14px;border:1px solid var(--line)}
+.invite-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
+.invite-qr{width:220px;height:220px;border-radius:18px;background:#fff;padding:10px}
+.invite-code{font-size:15px;background:var(--panel2);border-radius:12px;padding:10px 14px}
+.invite-caption{max-width:320px}
+.invite-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 
-/* v32 top-glitch only (Popeye: bottom good in v31, top still
-   glitches). --kb formula/prediction/pan guard UNTOUCHED.
-   Diagnosis from video frames: black region = plain-black root
-   showing where the chat wallpaper (inline gradient on
-   .chat-screen) does not cover while iOS pans during keyboard
-   animation; header ghost/flash = kb-anim toggling header pill
-   fill+backdrop-filter at animation boundaries (removed above:
-   header glass is now CONSTANT in every state).
-   Fix: (1) wallpaper backdrop extends 60vh above the chat screen
-   (background:inherit picks up the inline gradient; default
-   no-wallpaper chat inherits transparent over black root, same
-   as now) so any pan reveal paints wallpaper, never black;
-   (2) header on its own compositing layer, never repainted by
-   per-frame bottom changes. */
-@media (max-width:899px){
-  .chat-screen::before{content:"";position:absolute;left:0;right:0;
-    top:-60vh;height:60vh;background:inherit;z-index:0;pointer-events:none}
-  .chat-topbar{transform:translateZ(0);-webkit-backface-visibility:hidden;
-    backface-visibility:hidden;will-change:transform}
-}
-
-/* v33 anti-ghost pass (Popeye video 31 Dec: bubbles overlapping
-   text-over-text after quick sends with keyboard up, typed text
-   over placeholder, ghost bubbles behind accessory pill, double
-   header). iOS WebKit compositing: live backdrop-filter blur
-   over scrolling content + promoted layers leave stale paints.
-   Rendering simplification: NO backdrop-filter anywhere; fake
-   glass = near-opaque translucent fill + border + inset top
-   highlight (glossy look kept, nothing live-blurred). No
-   translateZ/will-change layers, no bubble entry animation,
-   instant scroll pinning. --kb bottom logic FROZEN (v31 good). */
-*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-.chat-topbar{transform:none;will-change:auto;-webkit-backface-visibility:visible;backface-visibility:visible}
-.msg{will-change:auto;animation:none!important}
-#msgs{scroll-behavior:auto}
-.glass-btn,.identity-pill,.composer-pill,.composer-plus,.glass-circle,
-.tabbar,.search-wrap .edit-field,.chat-search-bar .edit-field,.newchat{
-  background:rgba(38,40,54,.92)!important;
-  border:1px solid rgba(255,255,255,.16)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 6px 18px rgba(0,0,0,.28)!important}
-.theme-light .glass-btn,.theme-light .identity-pill,.theme-light .composer-pill,
-.theme-light .composer-plus,.theme-light .glass-circle,.theme-light .tabbar,
-.theme-light .search-wrap .edit-field,.theme-light .chat-search-bar .edit-field,
-.theme-light .newchat{
-  background:rgba(255,255,255,.92)!important;
-  border-color:rgba(23,26,46,.10)!important;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 18px rgba(23,26,46,.14)!important}
-/* placeholder absolutely positioned: can never share flow/paint
-   with typed text; hidden unless .is-empty (signal-driven) */
-.composer-edit,.edit-field{position:relative}
-.composer-edit.is-empty::before,.edit-field.is-empty::before{
-  position:absolute;left:2px;top:50%;transform:translateY(-50%);
-  max-width:calc(100% - 4px);overflow:hidden;white-space:nowrap;
-  text-overflow:ellipsis;pointer-events:none}
-.edit-field.is-empty::before{left:12px}
-.search-wrap .edit-field.is-empty::before,.tray-search .edit-field.is-empty::before{left:16px}
-
-/* v34: predicted keyboard height REMOVED (browser repro: focus
-   with no keyboard left stale --kb — header dropped ~15% over
-   messages, black band on chat list, tab bar floating on
-   Profile, gap above composer). --kb measured-only in JS.
-   Header anchored top and tab bar bottom, independent of --kb.
-   Composer rides measured kb with a short transition. */
-@media (max-width:899px){
-  .chat-topbar{top:0!important;margin-top:0!important}
-  .tabbar{bottom:0!important}
-  #composer{transition:bottom .18s ease-out}
-  #msgs{transition:padding-bottom .18s ease-out}
-  .attach-menu,.picker-panel,.emoji-menu,.reply-banner,.voice-lock-hint{transition:bottom .18s ease-out}
-}
-/* v34 stillness (Popeye: top bar AND msgs move when interacting).
-   Messages padding uses --kb-pad, set once when keyboard settles
-   (JS), not per-frame --kb: one smooth shift, latest above
-   composer, no movement while typing/sending. No swap/pop
-   animations. Header absolute top:0, never offset. */
-@media (max-width:899px){
-  .chat-screen:has(#composer) #msgs{padding-bottom:calc(84px + env(safe-area-inset-bottom) + var(--kb-pad,0px));transition:padding-bottom .25s ease-out}
-  .chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(150px + env(safe-area-inset-bottom) + var(--kb-pad,0px))}
-  #composer{transition:bottom .25s ease-out}
-}
-.msg.new,.swap-btn,#composer.replying{animation:none!important}
+/* ---------- onboarding ---------- */
+.onboarding{align-items:center;justify-content:center;overflow-y:auto;padding:20px}
+.onboard-card{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);
+  border-radius:26px;padding:28px 24px;display:flex;flex-direction:column;gap:12px;text-align:center}
+.onboard-card .edit-field{text-align:left}
+.word-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.word{background:rgba(120,120,128,.16);border:1px solid var(--line);border-radius:12px;
+  padding:9px 6px;font-size:14px}
