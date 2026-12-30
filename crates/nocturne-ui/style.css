@@ -1260,3 +1260,39 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
   .chat-topbar{transform:translateZ(0);-webkit-backface-visibility:hidden;
     backface-visibility:hidden;will-change:transform}
 }
+
+/* v33 anti-ghost pass (Popeye video 31 Dec: bubbles overlapping
+   text-over-text after quick sends with keyboard up, typed text
+   over placeholder, ghost bubbles behind accessory pill, double
+   header). iOS WebKit compositing: live backdrop-filter blur
+   over scrolling content + promoted layers leave stale paints.
+   Rendering simplification: NO backdrop-filter anywhere; fake
+   glass = near-opaque translucent fill + border + inset top
+   highlight (glossy look kept, nothing live-blurred). No
+   translateZ/will-change layers, no bubble entry animation,
+   instant scroll pinning. --kb bottom logic FROZEN (v31 good). */
+*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.chat-topbar{transform:none;will-change:auto;-webkit-backface-visibility:visible;backface-visibility:visible}
+.msg{will-change:auto;animation:none!important}
+#msgs{scroll-behavior:auto}
+.glass-btn,.identity-pill,.composer-pill,.composer-plus,.glass-circle,
+.tabbar,.search-wrap .edit-field,.chat-search-bar .edit-field,.newchat{
+  background:rgba(38,40,54,.92)!important;
+  border:1px solid rgba(255,255,255,.16)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 6px 18px rgba(0,0,0,.28)!important}
+.theme-light .glass-btn,.theme-light .identity-pill,.theme-light .composer-pill,
+.theme-light .composer-plus,.theme-light .glass-circle,.theme-light .tabbar,
+.theme-light .search-wrap .edit-field,.theme-light .chat-search-bar .edit-field,
+.theme-light .newchat{
+  background:rgba(255,255,255,.92)!important;
+  border-color:rgba(23,26,46,.10)!important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 18px rgba(23,26,46,.14)!important}
+/* placeholder absolutely positioned: can never share flow/paint
+   with typed text; hidden unless .is-empty (signal-driven) */
+.composer-edit,.edit-field{position:relative}
+.composer-edit.is-empty::before,.edit-field.is-empty::before{
+  position:absolute;left:2px;top:50%;transform:translateY(-50%);
+  max-width:calc(100% - 4px);overflow:hidden;white-space:nowrap;
+  text-overflow:ellipsis;pointer-events:none}
+.edit-field.is-empty::before{left:12px}
+.search-wrap .edit-field.is-empty::before,.tray-search .edit-field.is-empty::before{left:16px}

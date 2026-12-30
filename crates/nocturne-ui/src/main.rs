@@ -1043,7 +1043,7 @@ fn App() -> impl IntoView {
                                             .and_then(|c| c.messages.iter().position(|m| m.id == msg))
                                         {
                                             let _ = js_sys::eval(&format!(
-                                                "[100,400,900].forEach(t=>setTimeout(()=>{{var e=document.getElementById('msg-{idx}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),2000);}}}},t))"
+                                                "[100,400,900].forEach(t=>setTimeout(()=>{{var e=document.getElementById('msg-{idx}');if(e){{e.scrollIntoView({{behavior:'auto',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),2000);}}}},t))"
                                             ));
                                         }
                                     }
@@ -1690,7 +1690,7 @@ fn App() -> impl IntoView {
                                 on:contextmenu=move |ev| { ev.prevent_default(); }>
                                 {(!quote.is_empty()).then(|| view! { <div class="quote" on:click=move |_| {
                                     if let Some(t) = quote_target {
-                                        let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
+                                        let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'auto',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
                                     }
                                 }>{quote}</div> })}
                                 <div class="msg-body">
@@ -2658,7 +2658,7 @@ fn App() -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <h3>"ℹ️ About"</h3>
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v32 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v33 · prototype, unaudited."</p>
                     <h3>"❓ Help"</h3>
                     <p class="sub">"Share your invite code, paste theirs via ＋. 👥 groups include all contacts. 📝 Note to self never leaves this device. Save your 24 recovery words — they are the only way back in."</p>
                 </div>
@@ -3086,7 +3086,7 @@ fn jump_chat_search(
     set_idx.set(next);
     let target = hits[next];
     let _ = js_sys::eval(&format!(
-        "var e=document.getElementById('msg-{target}');if(e){{e.scrollIntoView({{behavior:'smooth',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"
+        "var e=document.getElementById('msg-{target}');if(e){{e.scrollIntoView({{behavior:'auto',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"
     ));
 }
 
