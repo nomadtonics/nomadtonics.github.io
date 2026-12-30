@@ -134,7 +134,7 @@ document.addEventListener('selectstart',function(e){
 var rafPending=false,settleUntil=0;
 function applyH(){
   try{
-    var vv=window.visualViewport,st=document.documentElement.style,kb=kbOpen();
+    var vv=window.visualViewport,st=document.documentElement.style,kb=kbOpen()||editableFocused();
     document.documentElement.classList.toggle('kb-open',kb);
     if(standalone&&!kb){
       st.setProperty('--app-h',clippedLatch?((vv?vv.height:window.innerHeight)+'px'):'100vh');
@@ -176,11 +176,21 @@ if('serviceWorker' in navigator){
     document.addEventListener('visibilitychange',function(){if(!document.hidden)reg.update().catch(function(){});});
     window.addEventListener('focus',function(){reg.update().catch(function(){});});
   }).catch(function(){});
-  // v4: NO auto-reload on controllerchange. Reloading mid-session
-  // showed the splash screen during ordinary navigation (swipe-back)
-  // on iOS standalone. The worker is network-first for the shell, so
-  // a new deploy is picked up on the next cold open without ever
-  // interrupting the current session.
+  // v29 update path: shell is network-first+no-cache, so a cold
+  // reopen always gets the new shell. If the app was only
+  // backgrounded, a new worker activating now reloads ONCE
+  // (guarded, never while typing) so fixes actually land.
+  var hadController=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',function(){
+    if(!hadController)return;
+    try{
+      if(sessionStorage.getItem('nocturne.swReloaded'))return;
+      var ae=document.activeElement;
+      if(ae&&(ae.isContentEditable||/INPUT|TEXTAREA/.test(ae.tagName||'')))return;
+      sessionStorage.setItem('nocturne.swReloaded','1');
+    }catch(_){}
+    location.reload();
+  });
   navigator.serviceWorker.addEventListener('message',function(e){
     var d=e.data||{};
     if(d.type==='nocturne-open-chat'){
