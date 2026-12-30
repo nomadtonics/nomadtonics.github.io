@@ -41,27 +41,37 @@ try{standalone=(window.navigator&&window.navigator.standalone===true)||(window.m
 // the whole page up to the composer, pushing the top bar (back +
 // identity) off-screen while typing. Compare against the tallest
 // visualViewport seen with the keyboard closed instead.
+// v28 deterministic geometry (Popeye re-report: repeated composer
+// taps -> header off top, composer floating with black gap above
+// keyboard; black band at bottom when closed). Root causes:
+// (1) checkClipped could latch DURING keyboard animation (kb not
+// yet detected, composer below shrinking vv) and never unlatch,
+// leaving closed-state app height = vv.height (black band).
+// (2) setH sampled vv at fixed timers, racing iOS pan/animation,
+// leaving stale --app-h/--app-y. Fix: single apply() reading vv
+// fresh, rAF-coalesced on every vv resize/scroll, plus a settle
+// loop following vv for 800ms after focus/blur; clipped check
+// only when settled, unfocused, vv near baseline; latch releases
+// when geometry is healthy again; baseline resets on blur/pageshow.
 var baseH=(window.visualViewport?window.visualViewport.height:window.innerHeight)||0;
+function editableFocused(){var ae=document.activeElement;return !!(ae&&(ae.id==='composer-input'||ae.isContentEditable||/INPUT|TEXTAREA/.test(ae.tagName||'')));}
 function kbOpen(){var vv=window.visualViewport;if(!vv)return false;
-  var ae=document.activeElement;
-  if(!(ae&&ae.id==='composer-input')&&vv.height>baseH)baseH=vv.height;
-  return baseH>0&&vv.height<baseH*0.85;}
+  if(!editableFocused()&&vv.height>baseH)baseH=vv.height;
+  return baseH>0&&(baseH-vv.height)>90;}
 function checkClipped(){
   try{
-    if(!standalone||clippedLatch||kbOpen())return;
-    var vv=window.visualViewport;if(!vv)return;
+    if(!standalone||editableFocused()||kbOpen())return;
+    var vv=window.visualViewport;if(!vv||vv.height<baseH*0.97)return;
     var els=[document.querySelector('.tabbar'),document.querySelector('#composer')];
+    var clipped=false,seen=false;
     for(var i=0;i<els.length;i++){
-      var el=els[i];if(!el)continue;
-      var r=el.getBoundingClientRect();
-      if(r.height>0&&r.bottom>vv.height+2){
-        clippedLatch=true;
-        document.documentElement.classList.add('viewport-clipped');
-        document.documentElement.style.setProperty('--app-h',vv.height+'px');
-        document.documentElement.style.setProperty('--app-y','0px');
-        return;
-      }
+      var el=els[i];if(!el||el.offsetParent===null&&getComputedStyle(el).position!=='fixed')continue;
+      var r=el.getBoundingClientRect();if(r.height<=0)continue;seen=true;
+      if(r.bottom>vv.height+2)clipped=true;
     }
+    if(!seen)return;
+    if(clipped&&!clippedLatch){clippedLatch=true;document.documentElement.classList.add('viewport-clipped');applyH();}
+    else if(!clipped&&clippedLatch){clippedLatch=false;document.documentElement.classList.remove('viewport-clipped');applyH();}
   }catch(_){}
 }
 // v18 keyboard push + v25 unified pin (Popeye: glitches, new msgs
@@ -121,31 +131,36 @@ document.addEventListener('contextmenu',function(e){
 document.addEventListener('selectstart',function(e){
   if(!inEditable(e)&&e.target&&e.target.closest&&e.target.closest('#composer,.voice-row'))e.preventDefault();
 },true);
-function setH(){
+var rafPending=false,settleUntil=0;
+function applyH(){
   try{
     var vv=window.visualViewport,st=document.documentElement.style,kb=kbOpen();
     document.documentElement.classList.toggle('kb-open',kb);
     if(standalone&&!kb){
-      if(clippedLatch){st.setProperty('--app-h',(vv?vv.height:window.innerHeight)+'px');}
-      else{st.setProperty('--app-h','100vh');}
+      st.setProperty('--app-h',clippedLatch?((vv?vv.height:window.innerHeight)+'px'):'100vh');
       st.setProperty('--app-y','0px');
-      setTimeout(checkClipped,1000);setTimeout(checkClipped,2200);
       return;
     }
-    var h=vv?vv.height:window.innerHeight;
-    var y=vv?Math.max(0,vv.offsetTop||0):0;
-    st.setProperty('--app-h',h+'px');st.setProperty('--app-y',y+'px');
+    st.setProperty('--app-h',(vv?vv.height:window.innerHeight)+'px');
+    st.setProperty('--app-y',(vv?Math.max(0,vv.offsetTop||0):0)+'px');
     if(kb)pinSoon();
   }catch(_){}
 }
-setH();
+function setH(){
+  if(rafPending)return;rafPending=true;
+  requestAnimationFrame(function(){rafPending=false;applyH();
+    if(Date.now()<settleUntil)setH();});
+}
+function settle(ms){settleUntil=Date.now()+(ms||800);setH();}
+applyH();
 if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);window.visualViewport.addEventListener('scroll',setH);}
 window.addEventListener('resize',setH);
-window.addEventListener('orientationchange',function(){baseH=0;setTimeout(setH,300);setTimeout(setH,700);});
-document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input'){pinSoon();}setTimeout(setH,50);setTimeout(setH,350);setTimeout(setH,650);});
-document.addEventListener('focusout',function(){setTimeout(setH,50);setTimeout(setH,350);});
-document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(setH,100);});
-var __clipTries=0;var __clipTimer=setInterval(function(){__clipTries++;checkClipped();if(clippedLatch||__clipTries>=8)clearInterval(__clipTimer);},1500);
+window.addEventListener('orientationchange',function(){baseH=0;clippedLatch=false;document.documentElement.classList.remove('viewport-clipped');settle(900);});
+window.addEventListener('pageshow',function(){if(!editableFocused()){var vv=window.visualViewport;if(vv)baseH=Math.max(baseH,vv.height);}settle(600);});
+document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input')pinSoon();settle(850);});
+document.addEventListener('focusout',function(){settle(850);setTimeout(function(){if(!editableFocused()){var vv=window.visualViewport;if(vv&&vv.height>baseH)baseH=vv.height;applyH();checkClipped();}},900);});
+document.addEventListener('visibilitychange',function(){if(!document.hidden)settle(500);});
+setInterval(function(){if(!editableFocused())checkClipped();},2000);
 })();
 window.__nocturneToast=function(msg){try{var d=document.createElement('div');d.className='notice-toast';d.textContent=msg;document.body.appendChild(d);setTimeout(function(){d.remove();},4000);}catch(_){}};
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){var b=document.querySelector('.msg-menu-backdrop')||document.querySelector('.sheet-backdrop');if(b)b.click();}});
