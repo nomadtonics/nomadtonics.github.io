@@ -1183,9 +1183,16 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 .gsticker-section{flex:none;height:196px;max-height:none}
 .gsticker-grid{flex:1;min-height:0}
 
-/* v25: voice hold selection/callout fix + locked redesign + tray pin */
-#composer,.voice-row,.voice-bar,.voice-slide,.voice-timer,.mic-btn,.composer-icon-btn,.tray{
+/* v25: voice hold selection/callout fix + locked redesign + tray pin
+   v26: NEVER put user-select:none on #composer/.tray themselves —
+   on iOS an ancestor with -webkit-user-select:none breaks the
+   contenteditable inside it (tap does nothing, can't type).
+   Scope it to the non-editable controls only. */
+#composer button,.voice-row,.voice-bar,.voice-slide,.voice-timer,.mic-btn,.composer-icon-btn,
+.tray button,.tray img,.tray-nav,.tray-chips,.tray-attrib{
   -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#composer .composer-edit,.tray .edit-field,.edit-field{
+  -webkit-touch-callout:default;-webkit-user-select:text;user-select:text}
 .mic-btn,.voice-row,.voice-mic-big{touch-action:none}
 .voice-bar.locked{gap:12px;padding:5px 8px 5px 16px}
 .voice-stop{flex:none;width:38px;height:38px;min-height:38px;border-radius:50%;
