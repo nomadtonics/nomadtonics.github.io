@@ -1210,7 +1210,7 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 /* v30 freeze-the-top (Popeye video 31 Dec): header ghosting,
    black top region, app jumping during keyboard animation.
    .app NEVER moves: full height, top:0, in every state.
-   Keyboard handled only at bottom via --kb (JS from vv shrink).
+   Keyboard handled only at bottom via --kb (JS: layout-(offsetTop+vv.height), pan counted once).
    No transform on any ancestor of the editable (v29 caret fix
    kept). Backdrop-filter off header/composer pills while the
    keyboard animates (kb-anim) — solid fill instead, no ghost
