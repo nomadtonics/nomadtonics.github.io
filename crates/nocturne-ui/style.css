@@ -1206,3 +1206,39 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 /* v25 root cause: :has(#composer) out-specifies :has(.tray), so tray
    bottom padding never applied and latest hid under tray. */
 .chat-screen:has(#composer):has(.tray) #msgs{padding-bottom:calc(min(58dvh,540px) + 84px + env(safe-area-inset-bottom))}
+
+/* v30 freeze-the-top (Popeye video 31 Dec): header ghosting,
+   black top region, app jumping during keyboard animation.
+   .app NEVER moves: full height, top:0, in every state.
+   Keyboard handled only at bottom via --kb (JS from vv shrink).
+   No transform on any ancestor of the editable (v29 caret fix
+   kept). Backdrop-filter off header/composer pills while the
+   keyboard animates (kb-anim) — solid fill instead, no ghost
+   repaint; glossy blur returns when settled. */
+@media (max-width:899px){
+  html,body{position:fixed;inset:0;overflow:hidden}
+  .app{position:fixed;top:0!important;left:0;right:0;bottom:auto;
+    height:100dvh;transform:none}
+  /* standalone: document-flow root (v6: fixed+100vh clips at the
+     safe-area boundary, composer gone). Flow root top never
+     moves either — same freeze, proven bottom reach. */
+  html.is-standalone,html.is-standalone body{position:relative;inset:auto;height:100vh;overflow:hidden}
+  html.is-standalone .app{position:relative;top:auto!important;left:auto;right:auto;height:100vh}
+  #composer{bottom:var(--kb,0px)}
+  .chat-screen:has(#composer) #msgs{padding-bottom:calc(84px + env(safe-area-inset-bottom) + var(--kb,0px))}
+  .chat-screen:has(#composer.replying) #msgs{padding-bottom:calc(150px + env(safe-area-inset-bottom) + var(--kb,0px))}
+  .chat-screen:has(#composer):has(.tray) #msgs{padding-bottom:calc(min(58dvh,540px) + 84px + env(safe-area-inset-bottom))}
+  .chat-screen:has(.tray) #composer{bottom:min(58dvh,540px)}
+  .attach-menu{bottom:calc(72px + env(safe-area-inset-bottom) + var(--kb,0px))}
+  .picker-panel,.emoji-menu{bottom:calc(84px + env(safe-area-inset-bottom) + var(--kb,0px))}
+  .reply-banner{bottom:calc(84px + env(safe-area-inset-bottom) + var(--kb,0px))}
+  .voice-lock-hint{bottom:calc(104px + env(safe-area-inset-bottom) + var(--kb,0px))}
+  html.kb-open .tabbar{visibility:hidden}
+  .screen.scroll{padding-bottom:calc(96px + env(safe-area-inset-bottom) + var(--kb,0px))}
+  .sheet{margin-bottom:var(--kb,0px)}
+  html.kb-anim .glass-btn,html.kb-anim .identity-pill,
+  html.kb-anim #composer .composer-plus,html.kb-anim #composer .composer-pill{
+    backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  html.kb-anim .glass-btn,html.kb-anim .identity-pill{background:rgba(44,44,46,.92)}
+  html.kb-anim .app.theme-light .glass-btn,html.kb-anim .app.theme-light .identity-pill{background:rgba(255,255,255,.94)}
+}

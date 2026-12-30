@@ -58,7 +58,7 @@ function editableFocused(){var ae=document.activeElement;return !!(ae&&(ae.id===
 function kbOpen(){var vv=window.visualViewport;if(!vv)return false;
   if(!editableFocused()&&vv.height>baseH)baseH=vv.height;
   return baseH>0&&(baseH-vv.height)>90;}
-function checkClipped(){
+function checkClipped(){return; // v30: top frozen, no clipped latch
   try{
     if(!standalone||editableFocused()||kbOpen())return;
     var vv=window.visualViewport;if(!vv||vv.height<baseH*0.97)return;
@@ -131,19 +131,35 @@ document.addEventListener('contextmenu',function(e){
 document.addEventListener('selectstart',function(e){
   if(!inEditable(e)&&e.target&&e.target.closest&&e.target.closest('#composer,.voice-row'))e.preventDefault();
 },true);
-var rafPending=false,settleUntil=0;
+var rafPending=false,settleUntil=0,lastKb=0,peakKb=0;
+try{lastKb=parseInt(localStorage.getItem('nocturne.kbH')||'0',10)||0;}catch(_){}
+function kbInset(){
+  var vv=window.visualViewport;if(!vv||!baseH)return 0;
+  var kb=Math.max(0,Math.min(baseH*0.75,baseH-vv.height));
+  if(kb<90)return editableFocused()?lastKb:0;
+  // commit only the peak on blur: updating during close
+  // animation would shrink the prediction to ~90px.
+  if(kb>peakKb)peakKb=Math.round(kb);
+  return kb;
+}
+// v30 freeze-the-top (Popeye video: header ghosting/duplicating,
+// black region at top, whole app jumping during keyboard
+// open/close). Cause: --app-y top changed every frame following
+// vv.offsetTop, repainting header+backdrop-filter each frame.
+// Now .app stays full-height anchored top:0 ALWAYS; keyboard is
+// handled only at the bottom via --kb: composer bottom offset,
+// messages bottom padding. Header never moves or repaints.
+// Predicted lastKb applied synchronously on focusin so composer
+// is already above the keyboard and iOS need not pan.
 function applyH(){
   try{
-    var vv=window.visualViewport,st=document.documentElement.style,kb=kbOpen()||editableFocused();
-    document.documentElement.classList.toggle('kb-open',kb);
-    if(standalone&&!kb){
-      st.setProperty('--app-h',clippedLatch?((vv?vv.height:window.innerHeight)+'px'):'100vh');
-      st.setProperty('--app-y','0px');
-      return;
-    }
-    st.setProperty('--app-h',(vv?vv.height:window.innerHeight)+'px');
-    st.setProperty('--app-y',(vv?Math.max(0,vv.offsetTop||0):0)+'px');
-    if(kb)pinSoon();
+    var st=document.documentElement.style,kb=kbInset();
+    var open=kb>90||editableFocused();
+    document.documentElement.classList.toggle('kb-open',open);
+    document.documentElement.classList.toggle('kb-anim',Date.now()<settleUntil);
+    st.setProperty('--kb',(open?kb:0)+'px');
+    st.setProperty('--app-y','0px');
+    if(open)pinSoon();
   }catch(_){}
 }
 function setH(){
@@ -157,8 +173,8 @@ if(window.visualViewport){window.visualViewport.addEventListener('resize',setH);
 window.addEventListener('resize',setH);
 window.addEventListener('orientationchange',function(){baseH=0;clippedLatch=false;document.documentElement.classList.remove('viewport-clipped');settle(900);});
 window.addEventListener('pageshow',function(){if(!editableFocused()){var vv=window.visualViewport;if(vv)baseH=Math.max(baseH,vv.height);}settle(600);});
-document.addEventListener('focusin',function(e){if(e.target&&e.target.id==='composer-input')pinSoon();settle(850);});
-document.addEventListener('focusout',function(){settle(850);setTimeout(function(){if(!editableFocused()){var vv=window.visualViewport;if(vv&&vv.height>baseH)baseH=vv.height;applyH();checkClipped();}},900);});
+document.addEventListener('focusin',function(e){applyH();if(e.target&&e.target.id==='composer-input')pinSoon();settle(850);});
+document.addEventListener('focusout',function(){if(peakKb>90){lastKb=peakKb;try{localStorage.setItem('nocturne.kbH',String(lastKb));}catch(_){}}peakKb=0;settle(850);setTimeout(function(){if(!editableFocused()){var vv=window.visualViewport;if(vv&&vv.height>baseH)baseH=vv.height;applyH();checkClipped();}},900);});
 document.addEventListener('visibilitychange',function(){if(!document.hidden)settle(500);});
 setInterval(function(){if(!editableFocused())checkClipped();},2000);
 })();
@@ -209,8 +225,8 @@ if('serviceWorker' in navigator){
 </script>
 
 <script type="module">
-import init, * as bindings from '/rust/nocturne-ui-20265b14b6ac4f5b.js';
-const wasm = await init({ module_or_path: '/rust/nocturne-ui-20265b14b6ac4f5b_bg.wasm' });
+import init, * as bindings from '/rust/nocturne-ui-5cf3b9c7a94e2db8.js';
+const wasm = await init({ module_or_path: '/rust/nocturne-ui-5cf3b9c7a94e2db8_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -219,7 +235,7 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
-<link rel="stylesheet" href="/rust/style-6353dec9f121b9ff.css"/>
-<link rel="modulepreload" href="/rust/nocturne-ui-20265b14b6ac4f5b.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-20265b14b6ac4f5b_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
+<link rel="stylesheet" href="/rust/style-7a89657456c063ab.css"/>
+<link rel="modulepreload" href="/rust/nocturne-ui-5cf3b9c7a94e2db8.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-5cf3b9c7a94e2db8_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
 <body><div id="splash" style="position:fixed;inset:0;display:grid;place-items:center;background:#000;color:#f5f5f7;font-family:system-ui"><div style="text-align:center"><div style="font-size:64px">🌙</div><p>Nocturne</p><p style="color:#9aa3c7;font-size:13px">post-quantum encrypted…</p></div></div></body>
 </html>
