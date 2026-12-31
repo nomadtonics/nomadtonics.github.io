@@ -45,11 +45,11 @@ pub fn chat_is_open(contact_id: &str, group_name: Option<&str>) -> bool {
 
 pub fn wallpaper_style(key: &str) -> String {
     match key {
-        "midnight" => "background:linear-gradient(180deg,#0b1026,#05070f);background-color:#05070f;background-size:100% 100%;background-repeat:no-repeat".into(),
-        "violet" => "background:linear-gradient(180deg,#241445,#0d0820);background-color:#0d0820;background-size:100% 100%;background-repeat:no-repeat".into(),
-        "forest" => "background:linear-gradient(180deg,#0c2418,#05130c);background-color:#05130c;background-size:100% 100%;background-repeat:no-repeat".into(),
-        "ember" => "background:linear-gradient(180deg,#2a1408,#140a05);background-color:#140a05;background-size:100% 100%;background-repeat:no-repeat".into(),
-        "ocean" => "background:linear-gradient(180deg,#08222e,#04141c);background-color:#04141c;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "midnight" => "background:linear-gradient(180deg,#1d2a52,#0b1026 55%,#141c3d);background-color:#141c3d;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "violet" => "background:linear-gradient(180deg,#3a2066,#241445 55%,#2c1852);background-color:#2c1852;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "forest" => "background:linear-gradient(180deg,#14402a,#0c2418 55%,#10351f);background-color:#10351f;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "ember" => "background:linear-gradient(180deg,#4a2410,#2a1408 55%,#3a1c0c);background-color:#3a1c0c;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "ocean" => "background:linear-gradient(180deg,#0e3a4d,#08222e 55%,#0b2f40);background-color:#0b2f40;background-size:100% 100%;background-repeat:no-repeat".into(),
         _ => String::new(),
     }
 }
@@ -608,16 +608,88 @@ pub fn send_remote_media(url: &str, kind: &str) {
     ));
 }
 
+pub fn view_avatar() {
+    let _ = js_sys::eval(
+        r#"
+      const src=localStorage.getItem('nocturne.rust.avatar')||'';
+      const o=document.createElement('div');
+      o.style.cssText='position:fixed;inset:0;z-index:200;background:rgba(3,4,10,.96);display:grid;place-items:center';
+      o.innerHTML=src&&src.startsWith('data:')
+        ? '<img style="max-width:100vw;max-height:100dvh;object-fit:contain">'
+        : '<div style="font-size:160px">🌙</div>';
+      if(src&&src.startsWith('data:'))o.querySelector('img').src=src;
+      const x=document.createElement('button');x.textContent='✕';
+      x.style.cssText='position:absolute;top:calc(14px + env(safe-area-inset-top));right:16px;width:44px;height:44px;border-radius:50%;background:rgba(28,36,68,.9);color:#fff;border:1px solid rgba(255,255,255,.2);font-size:18px';
+      o.appendChild(x);o.onclick=()=>o.remove();
+      document.body.appendChild(o);
+    "#,
+    );
+}
+
 pub fn pick_avatar() {
+    // Signal-style crop: drag to position, pinch or slider to
+    // zoom, circular mask, save cropped 256px DP (syncs to
+    // contacts on open via profile sync).
     let _ = js_sys::eval(
         r#"
       const i=document.createElement('input');i.type='file';i.accept='image/*';
       i.style.display='none';document.body.appendChild(i);
       i.onchange=()=>{const f=i.files[0];i.remove();if(!f)return;
-        const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=256;
-        const x=c.getContext('2d');const s=Math.min(img.width,img.height);
-        x.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,256,256);
-        localStorage.setItem('nocturne.rust.avatar',c.toDataURL('image/jpeg',0.85));location.reload();};
+        const img=new Image();
+        img.onload=()=>{
+          const S=Math.min(innerWidth-48,340);
+          const o=document.createElement('div');
+          o.style.cssText='position:fixed;inset:0;z-index:200;background:rgba(3,4,10,.97);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;color:#f4f6ff;font-family:system-ui';
+          o.innerHTML='<div style="font-size:18px;font-weight:700">Position photo</div>'
+            +'<div class="crop-box" style="position:relative;width:'+S+'px;height:'+S+'px;overflow:hidden;border-radius:50%;touch-action:none;box-shadow:0 0 0 2px rgba(232,196,118,.7)"></div>'
+            +'<input class="crop-zoom" type="range" min="1" max="3" step="0.01" value="1" style="width:'+S+'px">'
+            +'<div style="display:flex;gap:12px"><button class="crop-cancel" style="padding:12px 26px;border-radius:999px;background:#232c52;color:#fff;border:0">Cancel</button>'
+            +'<button class="crop-save" style="padding:12px 26px;border-radius:999px;background:linear-gradient(150deg,#5b6cff,#7c5cff);color:#fff;border:0;font-weight:700">Save</button></div>'
+            +'<div style="color:#a3abd0;font-size:13px">Drag to position · pinch or slide to zoom</div>';
+          document.body.appendChild(o);
+          const box=o.querySelector('.crop-box');
+          const im=document.createElement('img');im.src=img.src;im.draggable=false;
+          im.style.cssText='position:absolute;left:0;top:0;user-select:none;-webkit-user-drag:none;pointer-events:none';
+          box.appendChild(im);
+          let zoom=1,ox=0,oy=0;
+          const base=S/Math.min(img.width,img.height);
+          function clamp(){
+            const w=img.width*base*zoom,h=img.height*base*zoom;
+            ox=Math.min(0,Math.max(S-w,ox));oy=Math.min(0,Math.max(S-h,oy));
+          }
+          function draw(){
+            clamp();
+            im.style.width=(img.width*base*zoom)+'px';
+            im.style.height=(img.height*base*zoom)+'px';
+            im.style.transform='translate('+ox+'px,'+oy+'px)';
+          }
+          ox=(S-img.width*base)/2;oy=(S-img.height*base)/2;draw();
+          const ptrs=new Map();let lastD=0;
+          box.addEventListener('pointerdown',e=>{box.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);});
+          box.addEventListener('pointermove',e=>{
+            if(!ptrs.has(e.pointerId))return;
+            const prev=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+            if(ptrs.size===1){ox+=e.clientX-prev[0];oy+=e.clientY-prev[1];draw();}
+            else if(ptrs.size===2){
+              const p=[...ptrs.values()];
+              const d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);
+              if(lastD>0){zoom=Math.min(3,Math.max(1,zoom*d/lastD));
+                o.querySelector('.crop-zoom').value=zoom;draw();}
+              lastD=d;
+            }
+          });
+          const end=e=>{ptrs.delete(e.pointerId);lastD=0;};
+          box.addEventListener('pointerup',end);box.addEventListener('pointercancel',end);
+          o.querySelector('.crop-zoom').addEventListener('input',e=>{zoom=parseFloat(e.target.value);draw();});
+          o.querySelector('.crop-cancel').onclick=()=>o.remove();
+          o.querySelector('.crop-save').onclick=()=>{
+            const c=document.createElement('canvas');c.width=c.height=256;
+            const x=c.getContext('2d');const k=256/S;
+            x.drawImage(img,0,0,img.width,img.height,ox*k,oy*k,img.width*base*zoom*k,img.height*base*zoom*k);
+            localStorage.setItem('nocturne.rust.avatar',c.toDataURL('image/jpeg',0.85));
+            o.remove();location.reload();
+          };
+        };
         img.src=URL.createObjectURL(f);};
       i.click();
     "#,

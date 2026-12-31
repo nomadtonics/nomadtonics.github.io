@@ -28,7 +28,7 @@ pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
     } = ui;
     view! {
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
-                <div class="brand-head"><h1>"Nocturne"</h1><span class="brand-sub">"🌙 encrypted"</span></div>
+                <div class="brand-head"><h1 class="brand-gold">"Nocturne"</h1></div>
                 <div class="topbar" style="gap:10px">
                     <div class="search-wrap">
                         <EditField value=search set_value=set_search placeholder="Search chats" autocap="none" />
@@ -44,11 +44,17 @@ pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
                 <div class="chatlist">
                     {move || {
                         let query = search.get().to_lowercase();
-                        let list: Vec<(usize, Contact)> = contacts.get().into_iter().enumerate()
+                        let mut list: Vec<(usize, Contact)> = contacts.get().into_iter().enumerate()
                             .filter(|(_, c)| query.is_empty()
                                 || c.bundle.display_name.to_lowercase().contains(&query)
                                 || c.group_name.as_deref().unwrap_or_default().to_lowercase().contains(&query))
                             .collect();
+                        // Latest activity first, live on send/receive.
+                        list.sort_by(|a, b| {
+                            let ta = a.1.messages.last().map(|m| m.ts).unwrap_or(0.0);
+                            let tb = b.1.messages.last().map(|m| m.ts).unwrap_or(0.0);
+                            tb.partial_cmp(&ta).unwrap_or(std::cmp::Ordering::Equal)
+                        });
                         if list.is_empty() && !query.is_empty() {
                             view! { <div class="empty"><div style="font-size:52px">"🔍"</div>
                                 <p>"No chats match your search."</p>

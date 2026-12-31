@@ -53,7 +53,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 }>
                 <div class="profile-head" class:hidden=move || profile_page.get() != "main">
                     <h2 class="profile-title">"Profile and settings"</h2>
-                    <label class="profile-photo" title="Change photo" on:click=move |_| pick_avatar()>
+                    <label class="profile-photo" title="View photo" on:click=move |_| view_avatar()>
                         {{
                             let my_id_av = my_id.clone();
                             move || {
@@ -65,7 +65,6 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     </label>
                     <h2 style="margin:12px 0 2px">{move || my_name.get()}</h2>
                     <div class="mono">{my_id.clone()}</div>
-                    <button class="edit-photo-btn" on:click=move |_| pick_avatar()>"Edit photo"</button>
                 </div>
 
                 {[vec![("🎟️","Invite","Generate a fresh one-time code","invite"),
@@ -287,7 +286,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v49 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v50 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">

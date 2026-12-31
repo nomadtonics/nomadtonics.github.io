@@ -20,8 +20,9 @@
   --safe-top:env(safe-area-inset-top); --safe-bottom:env(safe-area-inset-bottom);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{height:100dvh;overflow:hidden;margin:0;padding:0;background:var(--bg)}
+html{height:100dvh;overflow:hidden;margin:0;padding:0;background:#141c3d;background:radial-gradient(130% 90% at 50% -10%,#1d2a52 0%,#0b1026 55%,#141c3d 100%)}
 body{position:fixed;inset:0;overflow:hidden;margin:0;padding:0}
+body::before{content:"";position:fixed;inset:-60% 0;z-index:-1;background:radial-gradient(130% 70% at 50% 0%,#1d2a52 0%,#0b1026 55%,#141c3d 100%)}
 body{background:radial-gradient(130% 80% at 50% -10%,#1d2a52 0%,var(--bg) 55%);color:var(--text);
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   -webkit-font-smoothing:antialiased}
@@ -40,7 +41,7 @@ p{margin:.4em 0}
   gap:8px;text-align:center;color:var(--muted);padding:24px}
 
 /* ---------- app frame ---------- */
-.app{position:fixed;left:0;right:0;top:var(--vv-top,0px);height:var(--base-h,100dvh);display:flex;flex-direction:column;background:var(--bg);color:var(--text);
+.app{position:fixed;left:0;right:0;top:var(--vv-top,0px);height:var(--base-h,100dvh);display:flex;flex-direction:column;background:radial-gradient(130% 80% at 50% -10%,#1d2a52 0%,var(--bg) 55%,#141c3d 100%);color:var(--text);
   --bg:#0b1026;--panel:#171e3a;--panel2:#232c52;--text:#f4f6ff;--muted:#a3abd0;
   --line:rgba(163,171,208,.16);--glass:rgba(28,36,68,.86);
   --glass-border:rgba(255,255,255,.16);
@@ -123,9 +124,9 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#fafafa}
    full-height behind them with padding so first/last are reachable.
    Composer bottom = --kb (keyboard + accessory height), so it sits
    fully above the accessory pill. */
-.chat-screen{background:var(--bg);padding-bottom:0}
+.chat-screen{background:radial-gradient(130% 80% at 50% -10%,#1d2a52 0%,var(--bg) 55%,#141c3d 100%);padding-bottom:0}
 .chat-topbar,#composer{background:transparent}
-.chat-topbar{position:absolute;top:0;left:0;right:0;z-index:20;transform:none;transition:none}
+.chat-topbar{position:absolute;top:0;left:0;right:0;z-index:20;transform:none;transition:none;will-change:top;backface-visibility:hidden}
 #composer{position:absolute;left:0;right:0;bottom:var(--kb,0px);z-index:20}
 .chat-search-bar{position:absolute;left:0;right:0;z-index:19;
   top:calc(68px + var(--safe-top));background:transparent}
@@ -411,3 +412,5 @@ html.is-standalone .install-row{display:none!important}
 .empty{font-size:16px}
 .attach-menu,.picker-panel,.emoji-menu{border-radius:28px;background:linear-gradient(180deg,#1a2247,var(--panel))}
 .msg-menu-card,.reaction-pill{background:#1a2247;border-radius:24px}
+
+.brand-gold{color:var(--moon)}
