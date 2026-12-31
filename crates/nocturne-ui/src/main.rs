@@ -121,6 +121,17 @@ fn App() -> impl IntoView {
     let (fresh_invite, set_fresh_invite) = signal(String::new());
     let (theme, set_theme) = signal(get("nocturne.rust.theme").unwrap_or_else(|| "dark".into()));
     let (default_timer, set_default_timer) = signal(default_disappear());
+    let (push_perm, set_push_perm) = signal(
+        js_sys::eval("('Notification' in window)?Notification.permission:'unsupported'")
+            .ok().and_then(|v| v.as_string()).unwrap_or_else(|| "unsupported".into()));
+    { // keep push row state fresh (permission can change in OS settings)
+        let set_push_perm = set_push_perm;
+        spawn_local(async move { loop {
+            sleep_ms(2000).await;
+            if let Some(v) = js_sys::eval("('Notification' in window)?Notification.permission:'unsupported'")
+                .ok().and_then(|v| v.as_string()) { set_push_perm.set(v); }
+        }});
+    }
     let (selected_msg, set_selected_msg) = signal(Option::<usize>::None);
     let (msg_menu_pos, set_msg_menu_pos) = signal((0i32, 0i32));
     let (reply_quote, set_reply_quote) = signal(String::new());
@@ -1778,8 +1789,7 @@ fn App() -> impl IntoView {
                             </div>
                         }
                     })}
-                    <div class="invite-actions">
-                    <button on:click={
+                    <button class="btn-primary" on:click={
                         let my_id = my_id.clone();
                         move |_| {
                             let my_id = my_id.clone();
@@ -1795,7 +1805,8 @@ fn App() -> impl IntoView {
                             });
                         }
                     }>"Generate new invite code"</button>
-                    <button on:click=move |_| {
+                    <div class="card options">
+                    <button class="option-row" on:click=move |_| {
                         let code = fresh_invite.get_untracked();
                         if code.is_empty() {
                             set_notice.set("Generate a code first, then send it.".into());
@@ -1814,8 +1825,8 @@ fn App() -> impl IntoView {
                         } else {
                             set_notice.set("Sharing is not available here — invite link copied ✓".into());
                         }
-                    }>"📤 Send invite"</button>
-                    <button class="ghost" on:click=move |_| {
+                    }><span class="option-icon">"📤"</span><span class="row-label">"Send invite"</span><span class="chev">"›"</span></button>
+                    <button class="option-row" on:click=move |_| {
                         let code = fresh_invite.get_untracked();
                         if code.is_empty() {
                             set_notice.set("Generate a code first, then copy it.".into());
@@ -1823,33 +1834,35 @@ fn App() -> impl IntoView {
                         }
                         let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({code:?})"));
                         set_notice.set("Invite code copied ✓".into());
-                    }>"📋 Copy invite code"</button>
+                    }><span class="option-icon">"📋"</span><span class="row-label">"Copy invite code"</span></button>
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "profile">
-                    <label class="sub">"Display name"</label>
+                    <label class="field-label">"Display name"</label>
                     <div style="display:flex;gap:8px">
                         <EditField value=name_in set_value=set_name_in placeholder="Display name" />
                         <button on:click=save_name>"Save"</button>
                     </div>
-                    <label class="sub">"Profile photo"</label>
+                    <label class="field-label">"Profile photo"</label>
                     <p class="sub" style="white-space:normal">"Every new account starts with the same Nocturne moon image. Set your own image any time — it is never replaced unless you remove it."</p>
-                    <label class="edit-photo-btn" on:click=move |_| pick_avatar()>{move || if avatar.get().starts_with("data:") { "Update photo" } else { "Set your photo" }}</label>
+                    <div class="card options">
+                    <button class="option-row" on:click=move |_| pick_avatar()><span class="option-icon">"🖼️"</span><span class="row-label">{move || if avatar.get().starts_with("data:") { "Update photo" } else { "Set your photo" }}</span><span class="chev">"›"</span></button>
                     {move || avatar.get().starts_with("data:").then(|| view! {
-                        <button class="ghost" on:click=move |_| {
+                        <button class="option-row danger-row" on:click=move |_| {
                             set("nocturne.rust.avatar", "");
                             set_avatar.set(String::new());
                             set_notice.set("Photo removed — back to the Nocturne default image.".into());
-                        }>"Remove photo"</button>
+                        }><span class="option-icon">"🗑️"</span><span class="row-label">"Remove photo"</span></button>
                     })}
+                    </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "recovery">
                     <p class="sub">"Your 24 words log you back into this exact account on any device. Anyone with them IS you — keep them offline and secret."</p>
-                    <button class="ghost" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
-                        {move || if show_recovery.get() { "Hide 24 words" } else { "Show 24 words" }}
-                    </button>
+                    <div class="card options"><button class="option-row" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
+                        <span class="option-icon">"🔑"</span><span class="row-label">{move || if show_recovery.get() { "Hide 24 words" } else { "Show 24 words" }}</span><span class="chev">"›"</span>
+                    </button></div>
                     {move || show_recovery.get().then(|| {
                         match get("nocturne.rust.phrase") {
                             Some(phrase) => view! { <div class="word-grid">
@@ -1863,14 +1876,16 @@ fn App() -> impl IntoView {
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "privacy">
+                    <div class="card info-card">
                     <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
                     <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts."</p>
                     <p class="sub">"Storage: identity, contacts and chats live only on this device."</p>
-                    <label class="sub">"⏳ Default disappearing messages (all chats)"</label>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+                    </div>
+                    <div class="group-label">"⏳ Default disappearing messages"</div>
+                    <div class="card options">
                         {[(0u64,"Off"),(300,"5 min"),(3600,"1 hour"),(86400,"1 day"),(604800,"1 week")].iter().map(|(secs,label)| {
                             let secs = *secs;
-                            view! { <button class="ghost" class:on=move || default_timer.get() == secs
+                            view! { <button class="option-row"
                                 on:click=move |_| {
                                     set("nocturne.rust.default_disappear", &secs.to_string());
                                     set_default_timer.set(secs);
@@ -1896,15 +1911,15 @@ fn App() -> impl IntoView {
                                         }
                                     });
                                     set_notice.set(if secs == 0 { "Default disappearing: off".into() } else { "Default disappearing on for all chats ⏳".into() });
-                                }>{*label}</button> }
+                                }><span class="row-label">{*label}</span>{move || (default_timer.get() == secs).then(|| view!{<span class="row-check">"✓"</span>})}</button> }
                         }).collect_view()}
                     </div>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap">
-                        <button class="ghost danger" on:click=move |_| {
+                    <div class="card options">
+                        <button class="option-row danger-row" on:click=move |_| {
                             set_contacts.set(vec![]); save_contacts_force(&[]);
                             set_notice.set("All chats cleared.".into());
-                        }>"Clear all chats"</button>
-                        <button class="ghost danger" on:click=move |_| {
+                        }><span class="row-label">"Clear all chats"</span></button>
+                        <button class="option-row danger-row" on:click=move |_| {
                             if let Some(s) = storage() {
                                 let _ = s.remove_item("nocturne.rust.identity");
                                 let _ = s.remove_item("nocturne.rust.prekeys");
@@ -1912,29 +1927,33 @@ fn App() -> impl IntoView {
                                 let _ = s.remove_item("nocturne.rust.contacts.bak");
                             }
                             if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
-                        }>"Reset identity"</button>
-                        <button class="ghost" on:click=move |_| {
+                        }><span class="row-label">"Reset identity"</span></button>
+                        <button class="option-row danger-row" on:click=move |_| {
                             if let Some(s) = storage() {
                                 let _ = s.remove_item("nocturne.rust.identity");
                                 let _ = s.remove_item("nocturne.rust.prekeys");
                             }
                             if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
-                        }>"Log out"</button>
+                        }><span class="row-label">"Log out"</span></button>
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "settings">
-                    <div style="display:flex;gap:8px;flex-wrap:wrap">
-                        <button class="ghost" on:click=move |_| {
+                    <div class="group-label">"Appearance"</div>
+                    <div class="card options">
+                        <button class="option-row" on:click=move |_| {
                             let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
                             set("nocturne.rust.theme", next);
                             set_theme.set(next.into());
-                        }>{move || if theme.get() == "dark" { "☀️ Light theme" } else { "🌙 Dark theme" }}</button>
-                        <button class="ghost" on:click=move |_| {
+                        }><span class="option-icon">{move || if theme.get() == "dark" { "☀️" } else { "🌙" }}</span><span class="row-label">"Theme"</span><span class="row-value">{move || if theme.get() == "dark" { "Dark" } else { "Light" }}</span><span class="chev">"›"</span></button>
+                    </div>
+                    <div class="group-label">"App"</div>
+                    <div class="card options">
+                        <button class="option-row install-row" on:click=move |_| {
                             let _ = js_sys::eval("window.__nocturneInstall&&window.__nocturneInstall()");
                             set_notice.set("If no install prompt appeared: browser menu → Install app / Add to Home Screen.".into());
-                        }>"📲 Install Nocturne"</button>
-                        <button class="ghost" on:click={
+                        }><span class="option-icon">"📲"</span><span class="row-label">"Install Nocturne"</span><span class="chev">"›"</span></button>
+                        <button class="option-row" disabled=move || push_perm.get() == "granted" on:click={
                             let my_id = my_id.clone();
                             move |_| {
                                 let js = r#"(async()=>{
@@ -1949,17 +1968,22 @@ fn App() -> impl IntoView {
   }catch(e){ window.__nocturneToast&&window.__nocturneToast('Push failed: '+e.message+' (on iPhone, install Nocturne to Home Screen first)'); }
 })()"#.replace("__MYID__", &my_id);
                                 let _ = js_sys::eval(&js);
+                                let _ = js_sys::eval("setTimeout(function(){try{window.__nocturnePushPerm=('Notification' in window)?Notification.permission:'unsupported';}catch(_){}},1500)");
                             }
-                        }>"🔔 Enable push notifications"</button>
+                        }><span class="option-icon">"🔔"</span><span class="row-label">{move || match push_perm.get().as_str() { "granted" => "Push notifications on", "denied" => "Push notifications blocked", _ => "Enable push notifications" }}</span>{move || (push_perm.get() == "granted").then(|| view!{<span class="row-check">"✓"</span>})}</button>
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
-                    <h3>"ℹ️ About"</h3>
+                    <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v35 · prototype, unaudited."</p>
-                    <h3>"❓ Help"</h3>
-                    <p class="sub">"Share your invite code, paste theirs via ＋. 👥 groups include all contacts. 📝 Note to self never leaves this device. Save your 24 recovery words — they are the only way back in."</p>
+                    <p class="sub">"Version 0.4.0 · build v36 · prototype, unaudited."</p>
+                    </div>
+                    <div class="group-label">"Help"</div>
+                    <div class="card info-card">
+                    <p class="sub">"Share your invite code, paste theirs via ＋. Groups include all contacts. Note to self never leaves this device."</p>
+                    <p class="sub">"Save your 24 recovery words — they are the only way back in."</p>
+                    </div>
                 </div>
             </section>
 
@@ -2233,7 +2257,7 @@ fn App() -> impl IntoView {
                                                 }
                                             }
                                             set_notice.set(if secs == 0 { "Disappearing messages off".into() } else { "Disappearing messages on ⏳ — applies to new messages on both sides".into() });
-                                        }>{*label}</button> }
+                                        }><span class="row-label">{*label}</span>{move || (contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0) == secs).then(|| view!{<span class="row-check">"✓"</span>})}</button> }
                                 }).collect_view()}
                             </div>
                             <button class="ghost" style="width:100%" class:hidden=move || contacts.get().get(active.get()).map(|c| c.note_to_self).unwrap_or(false) on:click=move |_| {

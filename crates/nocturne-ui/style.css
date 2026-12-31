@@ -20,7 +20,8 @@
   --safe-top:env(safe-area-inset-top); --safe-bottom:env(safe-area-inset-bottom);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{height:100dvh;overflow:hidden;margin:0;padding:0}
+html{height:100dvh;overflow:hidden;margin:0;padding:0}
+body{position:fixed;inset:0;overflow:hidden;margin:0;padding:0}
 body{background:var(--bg);color:var(--text);
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   -webkit-font-smoothing:antialiased}
@@ -39,7 +40,7 @@ p{margin:.4em 0}
   gap:8px;text-align:center;color:var(--muted);padding:24px}
 
 /* ---------- app frame ---------- */
-.app{height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);
+.app{height:var(--app-h,100dvh);display:flex;flex-direction:column;background:var(--bg);color:var(--text);
   --bg:#000;--panel:#1c1c1e;--panel2:#2c2c2e;--text:#f5f5f7;--muted:#9a9aa3;
   --line:rgba(255,255,255,.10);--glass:rgba(38,40,54,.92);
   --glass-border:rgba(255,255,255,.16);
@@ -48,7 +49,7 @@ p{margin:.4em 0}
   --muted:#6e6e73;--line:rgba(0,0,0,.08);--glass:rgba(255,255,255,.92);
   --glass-border:rgba(23,26,46,.10);
   --glass-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 18px rgba(23,26,46,.14)}
-@media (display-mode:standalone){html,body,.app{height:100vh}}
+@media (display-mode:standalone){html{height:100vh}.app{height:var(--app-h,100vh)}}
 @media (min-width:900px){.app{max-width:1100px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}}
 .screen{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .screen.scroll{overflow-y:auto;overscroll-behavior:contain;
@@ -114,7 +115,7 @@ p{margin:.4em 0}
 .chat-topbar{gap:8px;justify-content:flex-start}
 .chat-topbar .back{font-size:30px;line-height:1;padding:0 0 3px}
 @media(min-width:900px){.chat-topbar .back{display:none}}
-.identity-pill{flex:1;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;
+.identity-pill{flex:0 1 auto;width:fit-content;max-width:calc(100% - 64px);min-width:0;display:flex;align-items:center;gap:10px;text-align:left;
   padding:5px 16px 5px 5px;border-radius:999px;
   background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
 .identity-avatar{flex:none;width:40px;height:40px;border-radius:50%;overflow:hidden;display:block}
@@ -315,7 +316,24 @@ p{margin:.4em 0}
 .msg-info{font-size:14px}
 
 /* ---------- settings / profile / options ---------- */
-.settings-topbar{justify-content:flex-start}
+.settings-topbar{justify-content:flex-start;padding:2px 0 14px;gap:4px}
+.settings-topbar .back{font-size:26px;line-height:1;padding:4px 10px 6px 2px}
+.settings-topbar b{font-size:20px}
+.settings-page{display:flex;flex-direction:column;gap:12px}
+.settings-page .sub{font-size:14px;line-height:1.45;margin:0}
+.group-label{font-size:13px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;
+  color:var(--muted);margin:10px 4px -4px}
+.btn-primary{width:100%;background:var(--accent);color:#fff;border:0;font-weight:600;padding:14px 18px}
+.field-label{font-size:13px;font-weight:600;color:var(--muted);margin:6px 4px -4px}
+.option-row .row-label{flex:1;text-align:left}
+.option-row .row-value{color:var(--muted);font-size:15px}
+.option-row .row-check{color:var(--accent);font-weight:700;font-size:17px;width:22px;text-align:center}
+.option-row.danger-row{color:var(--danger)}
+.option-row:disabled{opacity:.55;cursor:default}
+html.is-standalone .install-row{display:none!important}
+.info-card{padding:14px}
+.info-card p{margin:0 0 10px}
+.info-card p:last-child{margin:0}
 .profile-head{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0 18px;text-align:center}
 .profile-photo{position:relative;width:104px;height:104px;border-radius:50%;overflow:hidden}
 .profile-photo img{width:100%;height:100%;object-fit:cover;display:block}
@@ -333,7 +351,6 @@ p{margin:.4em 0}
 .option-icon{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
   background:var(--panel2);font-size:18px}
 .chev{margin-left:auto;color:var(--muted)}
-.settings-page{padding-top:6px}
 .edit-photo-btn{align-self:center}
 .wallpaper-swatch{width:52px;height:52px;min-height:52px;border-radius:14px;border:1px solid var(--line)}
 .invite-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
