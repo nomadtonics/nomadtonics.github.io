@@ -28,6 +28,7 @@ pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
     } = ui;
     view! {
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
+                <div class="brand-head"><h1>"Nocturne"</h1><span class="brand-sub">"🌙 encrypted"</span></div>
                 <div class="topbar" style="gap:10px">
                     <div class="search-wrap">
                         <EditField value=search set_value=set_search placeholder="Search chats" autocap="none" />
