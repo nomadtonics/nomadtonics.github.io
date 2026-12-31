@@ -40,7 +40,7 @@ p{margin:.4em 0}
   gap:8px;text-align:center;color:var(--muted);padding:24px}
 
 /* ---------- app frame ---------- */
-.app{position:fixed;left:0;right:0;top:0;height:var(--base-h,100dvh);display:flex;flex-direction:column;background:var(--bg);color:var(--text);
+.app{position:fixed;left:0;right:0;top:var(--vv-top,0px);height:var(--base-h,100dvh);display:flex;flex-direction:column;background:var(--bg);color:var(--text);
   --bg:#000;--panel:#1c1c1e;--panel2:#2c2c2e;--text:#f5f5f7;--muted:#9a9aa3;
   --line:rgba(255,255,255,.10);--glass:rgba(38,40,54,.80);
   --glass-border:rgba(255,255,255,.16);
@@ -121,7 +121,7 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
    fully above the accessory pill. */
 .chat-screen{background:var(--bg);padding-bottom:0}
 .chat-topbar,#composer{background:transparent}
-.chat-topbar{position:absolute;top:var(--vv-top,0px);left:0;right:0;z-index:20;transform:none;transition:none}
+.chat-topbar{position:absolute;top:0;left:0;right:0;z-index:20;transform:none;transition:none}
 #composer{position:absolute;left:0;right:0;bottom:var(--kb,0px);z-index:20}
 .chat-search-bar{position:absolute;left:0;right:0;z-index:19;
   top:calc(68px + var(--safe-top));background:transparent}

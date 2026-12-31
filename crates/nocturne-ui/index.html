@@ -107,7 +107,7 @@ function applyVv(){
     prevShrink=shrink;
     var open=shrink>40&&editableFocused();
     if(!editableFocused()){resetKb();}
-    var eff=open?shrink:0;
+    var eff=open?Math.min(shrink,Math.round(baseH*0.6)):0; // v45 clamp: composer can never reach top
     var top=open?Math.max(0,Math.round(vv.offsetTop)):0;
     document.documentElement.style.setProperty('--kb',eff+'px');
     document.documentElement.style.setProperty('--vv-top',top+'px');
@@ -164,7 +164,7 @@ function rect(sel){
 }
 function debugText(){
   var vv=window.visualViewport,lines=[];
-  lines.push('NOCTURNE DEBUG build v44 (tap to close)');
+  lines.push('NOCTURNE DEBUG build v45 (tap to close)');
   lines.push('standalone='+document.documentElement.classList.contains('is-standalone'));
   lines.push('inner='+window.innerWidth+'x'+window.innerHeight+' dpr='+window.devicePixelRatio);
   lines.push('docClient='+document.documentElement.clientWidth+'x'+document.documentElement.clientHeight);
