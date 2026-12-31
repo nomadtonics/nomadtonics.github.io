@@ -8,5 +8,4 @@ pub(crate) mod composer;
 pub(crate) mod onboarding;
 pub(crate) mod settings;
 pub(crate) mod sheets;
-pub(crate) mod tab_bar;
 pub(crate) mod tray;

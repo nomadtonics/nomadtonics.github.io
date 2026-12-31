@@ -399,6 +399,9 @@ pub fn handle_incoming(
                         disappear_from: 0.0,
                         verified: false,
                         wallpaper: String::new(),
+                        pinned: false,
+                        archived: false,
+                        muted: false,
                         typing_until: 0.0,
                     });
                 }
@@ -488,6 +491,9 @@ pub fn handle_incoming(
                     disappear_from: msg_timer.map(|(_, from)| from).unwrap_or(0.0),
                     verified: false,
                     wallpaper: String::new(),
+                    pinned: false,
+                    archived: false,
+                    muted: false,
                     typing_until: 0.0,
                 });
             }

@@ -130,6 +130,12 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                     }>
                     {move || contacts.get().get(active.get()).map(|contact| {
                         contact.messages.iter().enumerate().map(|(idx, m)| {
+                            let day = fmt_day(m.ts);
+                            let prev_day = if idx == 0 { String::new() } else { fmt_day(contact.messages[idx-1].ts) };
+                            let show_day = day != prev_day && !day.is_empty();
+                            let sender_label = if !m.mine && contact.group_name.is_some() {
+                                m.text.split_once(": ").filter(|(n,_)| n.len() <= 40).map(|(n,_)| n.to_string()).unwrap_or_default()
+                            } else { String::new() };
                             let quote = preview_text(&m.reply_to);
                             let quote_target = contact.messages.iter().position(|x| x.text == m.reply_to || preview_text(&x.text) == quote);
                             let msg_text = m.text.clone();
@@ -152,6 +158,7 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                             let ticks = if !m.mine { "" } else if m.failed { " ⚠" } else if m.pending { " 🕐" } else if m.seen > 0.0 || m.delivered > 0.0 { " ✓✓" } else { " ✓" };
                             let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
                             view! {
+                            {show_day.then(|| view! { <div class="date-sep"><span>{day}</span></div> })}
                             <div class="msg-row" style="width:100%;display:flex"
                                 on:contextmenu=move |ev| {
                                     // Desktop/browser: right-click = long-press options.
@@ -218,6 +225,7 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                                         let _ = js_sys::eval(&format!("var e=document.getElementById('msg-{t}');if(e){{e.scrollIntoView({{behavior:'auto',block:'center'}});e.classList.add('flash');setTimeout(()=>e.classList.remove('flash'),1600);}}"));
                                     }
                                 }>{quote}</div> })}
+                                {(!sender_label.is_empty()).then(|| view! { <div class="sender-label">{sender_label}</div> })}
                                 <div class="msg-body">
                                 {match media_payload(&m.text) {
                                     Some(("audio", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<span class="voice-msg"><span>"🎙"</span><audio controls=true preload="metadata" src=src.to_string()></audio></span></span> }.into_any(),

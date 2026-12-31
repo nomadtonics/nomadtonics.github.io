@@ -28,7 +28,6 @@ use views::chat_list::ChatList;
 use views::onboarding::Onboarding;
 use views::settings::Settings;
 use views::sheets::Sheets;
-use views::tab_bar::TabBar;
 
 #[component]
 fn App() -> impl IntoView {
@@ -472,6 +471,9 @@ fn App() -> impl IntoView {
                                                 disappear_from: 0.0,
                                                 verified: false,
                                                 wallpaper: String::new(),
+                                                pinned: false,
+                                                archived: false,
+                                                muted: false,
                                                 typing_until: 0.0,
                                             },
                                         );
@@ -534,6 +536,9 @@ fn App() -> impl IntoView {
                         disappear_from: 0.0,
                         verified: false,
                         wallpaper: String::new(),
+                        pinned: false,
+                        archived: false,
+                        muted: false,
                         typing_until: 0.0,
                     },
                 );
@@ -1079,7 +1084,7 @@ fn App() -> impl IntoView {
             <ChatScreen ui=ui.clone() />
             <Settings ui=ui.clone() />
             <Sheets ui=ui.clone() />
-            <TabBar ui=ui />
+            {let _ = ui;}
         </div>
     }
     .into_any()

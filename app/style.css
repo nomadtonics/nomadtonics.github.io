@@ -1,4 +1,4 @@
-/* Nocturne UI — Signal-layout system (v52, 31 Dec 2026). Own CSS, no Signal assets.
+/* Nocturne UI — Signal-layout system (v53, 31 Dec 2026). Own CSS, no Signal assets.
    Kept: gold Nocturne header, glossy pills, keyboard geometry (--kb/--vv-top/
    no painted backdrop behind keyboard/accessory), DP viewer/crop,
    latest-first list. Layout: fixed .app, chat header/composer transparent
@@ -29,7 +29,7 @@ body:has(.app.theme-light){background:#fff}
 @media (display-mode:standalone){html{height:100vh}}
 @media (min-width:900px){.app{max-width:1100px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}}
 .screen{flex:1;min-height:0;display:flex;flex-direction:column;position:relative;padding-bottom:var(--kb,0px)}
-.screen.scroll{overflow-y:auto;overscroll-behavior:contain;padding:calc(10px + var(--safe-top)) 16px calc(96px + var(--kb,0px) + var(--safe-bottom))}
+.screen.scroll{overflow-y:auto;overscroll-behavior:contain;padding:calc(10px + var(--safe-top)) 16px calc(24px + var(--kb,0px) + var(--safe-bottom))}
 .topbar{flex:none;display:flex;align-items:center;gap:10px;padding:calc(10px + var(--safe-top)) 14px 10px;background:transparent}
 .glass-btn{flex:none;width:52px;height:52px;min-height:52px;border-radius:50%;display:grid;place-items:center;font-size:24px;padding:0;background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
 .glass-circle{flex:none;width:52px;height:52px;min-height:52px;border-radius:50%;display:grid;place-items:center;font-size:24px;padding:0;background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
@@ -43,7 +43,7 @@ body:has(.app.theme-light){background:#fff}
 .notice-toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + var(--safe-top));z-index:80;max-width:calc(100vw - 32px);padding:10px 16px;border-radius:999px;background:rgba(31,30,30,.96);color:#fafafa;border:1px solid rgba(255,255,255,.16);box-shadow:0 10px 30px rgba(0,0,0,.4);font-size:13px;text-align:center}
 .theme-light .notice-toast{background:rgba(255,255,255,.97);color:#171a2e}
 .chats-screen .topbar{padding-top:10px}
-.chatlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 0 calc(84px + var(--safe-bottom))}
+.chatlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 0 calc(12px + var(--safe-bottom))}
 .contact{display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:0;border-bottom:0;cursor:pointer;touch-action:manipulation;position:relative}
 .contact:active{background:var(--panel)}
 .contact .avatar{flex:none;width:52px;height:52px;border-radius:50%;overflow:hidden;box-shadow:none}
@@ -52,11 +52,6 @@ body:has(.app.theme-light){background:#fff}
 .row-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
 .row-time{font-size:13px;font-weight:400;color:var(--muted)}
 .badge{min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#2c6bed;color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center}
-.tabbar{position:absolute;left:0;transform:none;z-index:30;display:flex;gap:4px;margin:0;bottom:0;width:auto;padding:6px 24px calc(4px + var(--safe-bottom));border-radius:0;background:var(--glass);border:0;box-shadow:none;right:0;border-top:.5px solid var(--line)}
-.tab{flex:1;border:0;background:transparent;box-shadow:none;border-radius:999px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 0 4px;color:var(--muted);font-size:10px;min-height:52px}
-.tab.on{background:transparent;color:var(--accent)}
-.tabicon{font-size:22px;line-height:1.1;display:grid;place-items:center}
-.tab-label{font-size:10px}
 .chat-screen{background:var(--bg);padding-bottom:0}
 .chat-topbar{background:transparent;position:absolute;top:0;left:0;right:0;z-index:20;transform:none;transition:none;will-change:top;backface-visibility:hidden;gap:8px;justify-content:flex-start;padding:calc(8px + var(--safe-top)) 12px 8px}
 #composer{background:transparent;position:absolute;left:0;right:0;bottom:var(--kb,0px);z-index:20;padding:6px 10px calc(6px + var(--safe-bottom)*.35)}
@@ -256,7 +251,7 @@ html.is-standalone .install-row{display:none!important}
 .theme-light .reaction-pill{background:#fff}
 .option-row b{font-weight:400}
 
-/* Signal settings (v52) */
+/* Signal settings (v53) */
 .sig-nav{position:relative;display:flex;align-items:center;justify-content:center;min-height:44px;margin:-6px 0 14px}
 .sig-nav b{font-size:17px;font-weight:600;letter-spacing:-.2px}
 .settings-topbar{position:relative;justify-content:center;min-height:44px;padding:0 0 14px}
@@ -280,3 +275,30 @@ html.is-standalone .install-row{display:none!important}
 #profile-scroll .field-label{text-transform:none;font-size:13px;margin:0 4px 7px}
 #profile-scroll .info-card{padding:14px 16px}
 #profile-scroll .btn-primary{border-radius:10px;margin-bottom:28px}
+
+/* Signal every-screen (v53): no bottom menu, profile avatar is settings entry */
+.sig-back{position:absolute;left:-8px;top:0;color:var(--accent);font-size:34px;font-weight:300;padding:0 12px 4px 4px}
+.row-flags{font-size:11px;min-height:13px}
+.badge-muted{background:#636366}
+.archived-row{display:flex;align-items:center;gap:14px;width:100%;background:transparent;border:0;border-radius:0;padding:12px 16px;text-align:left;font-size:17px;font-weight:400}
+.archived-icon{width:52px;height:52px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;font-size:22px}
+.archived-head{display:flex;align-items:center;gap:4px;padding:4px 16px 8px;font-size:17px}
+.archived-head .back{color:var(--accent);font-size:34px;font-weight:300;padding:0 8px 4px 0}
+.date-sep{display:flex;justify-content:center;margin:14px 0 8px}
+.date-sep span{background:var(--panel2);color:var(--muted);font-size:12px;font-weight:600;padding:4px 12px;border-radius:999px}
+.sender-label{font-size:13px;font-weight:700;color:#7aa5f8;margin-bottom:2px}
+.newchat-screen{position:fixed;inset:0;z-index:40;background:var(--bg);overflow-y:auto;padding:calc(10px + var(--safe-top)) 16px calc(24px + var(--safe-bottom))}
+.newchat-nav .back{position:absolute;left:-8px;top:0;color:var(--accent);font-size:34px;font-weight:300;padding:0 12px 4px 4px}
+.newchat-screen .card{border-radius:10px;margin-bottom:28px;padding:0 16px}
+.newchat-screen .option-row{min-height:52px;padding:8px 0;gap:14px;font-size:17px;font-weight:400}
+.newchat-screen .group-label{font-size:13px;text-transform:none;color:var(--muted);margin:0 4px 7px}
+.nc-icon{flex:none;width:40px;height:40px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;font-size:19px}
+.nc-avatar{flex:none;width:40px;height:40px;border-radius:50%;overflow:hidden;display:block}
+.nc-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.nc-invite{display:flex;flex-direction:column;gap:12px;padding:16px!important}
+.chat-settings-head{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 0 24px;text-align:center}
+.chat-settings-head b{font-size:24px;font-weight:700;letter-spacing:-.3px}
+.cs-avatar{width:96px;height:96px;border-radius:50%;overflow:hidden;display:block;cursor:pointer}
+.cs-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.options-screen .card{border-radius:10px;margin-bottom:28px}
+.options-screen .option-row{min-height:52px;font-size:17px;font-weight:400}

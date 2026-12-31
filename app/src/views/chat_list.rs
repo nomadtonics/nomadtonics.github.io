@@ -25,12 +25,14 @@ pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
         row_touch,
         set_row_touch,
         identity_secret,
+        set_profile_page,
         ..
     } = ui;
+    let (show_archived, set_show_archived) = signal(false);
     view! {
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
                 <div class="signal-head">
-                    <button class="head-avatar" aria-label="Settings" on:click=move |_| set_tab.set("profile".into())>
+                    <button class="head-avatar" aria-label="Settings" on:click=move |_| { set_profile_page.set("main".into()); set_tab.set("profile".into()); }>
                         {move || { let a = avatar.get(); let src = if a.starts_with("data:") { a } else { default_avatar("") };
                             view! { <img src=src alt="" /> } }}
                     </button>
@@ -51,19 +53,24 @@ pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
                 {move || status.get().contains("reconnecting").then(|| view! {
                     <div class="conn-banner">"● Reconnecting to relay… messages will arrive when it wakes"</div>
                 })}
+                {move || show_archived.get().then(|| view! {
+                    <div class="archived-head"><button class="ghost back" aria-label="Back to chats" on:click=move |_| set_show_archived.set(false)>"‹"</button><b>"Archived"</b></div>
+                })}
                 <div class="chatlist">
                     {move || {
                         let query = search.get().to_lowercase();
                         let mut list: Vec<(usize, Contact)> = contacts.get().into_iter().enumerate()
-                            .filter(|(_, c)| query.is_empty()
+                            .filter(|(_, c)| (c.archived == show_archived.get() || !query.is_empty()) && (query.is_empty()
                                 || c.bundle.display_name.to_lowercase().contains(&query)
-                                || c.group_name.as_deref().unwrap_or_default().to_lowercase().contains(&query))
+                                || c.group_name.as_deref().unwrap_or_default().to_lowercase().contains(&query)))
                             .collect();
                         // Latest activity first, live on send/receive.
                         list.sort_by(|a, b| {
-                            let ta = a.1.messages.last().map(|m| m.ts).unwrap_or(0.0);
-                            let tb = b.1.messages.last().map(|m| m.ts).unwrap_or(0.0);
-                            tb.partial_cmp(&ta).unwrap_or(std::cmp::Ordering::Equal)
+                            b.1.pinned.cmp(&a.1.pinned).then_with(|| {
+                                let ta = a.1.messages.last().map(|m| m.ts).unwrap_or(0.0);
+                                let tb = b.1.messages.last().map(|m| m.ts).unwrap_or(0.0);
+                                tb.partial_cmp(&ta).unwrap_or(std::cmp::Ordering::Equal)
+                            })
                         });
                         if list.is_empty() && !query.is_empty() {
                             view! { <div class="empty"><div style="font-size:52px">"🔍"</div>
@@ -136,12 +143,20 @@ pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
                                     }}>
                                         <div class="avatar"><img src=contact_avatar.clone() alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%"/></div>
                                         <div style="min-width:0;flex:1"><b>{name}</b><div class="sub">{last}</div></div>
-                                        <div class="row-meta"><span class="row-time">{last_ts}</span>
-                                        {(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}</div>
+                                        <div class="row-meta"><span class="row-time">{last_ts}</span><span class="row-flags">{if contact.pinned {"📌"} else {""}}{if contact.muted {"🔕"} else {""}}</span>
+                                        {(unread > 0).then(|| view! { <span class="badge" class:badge-muted=contact.muted>{unread}</span> })}</div>
                                     </div>
                                 }
                             }).collect_view().into_any()
                         }
+                    }}
+                    {move || {
+                        let n = contacts.get().iter().filter(|c| c.archived).count();
+                        (n > 0 && search.get().is_empty() && !show_archived.get()).then(|| view! {
+                            <button class="archived-row" on:click=move |_| set_show_archived.set(true)>
+                                <span class="archived-icon">"🗄"</span><span class="row-label">"Archived"</span><span class="sub">{n}</span>
+                            </button>
+                        })
                     }}
                 </div>
             </section>

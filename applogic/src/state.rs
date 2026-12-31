@@ -148,6 +148,37 @@ pub fn fmt_time(ts: f64) -> String {
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
 
+pub fn fmt_day(ts: f64) -> String {
+    if ts <= 0.0 {
+        return String::new();
+    }
+    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ts));
+    let today = js_sys::Date::new_0();
+    let same = |a: &js_sys::Date, b: &js_sys::Date| {
+        a.get_full_year() == b.get_full_year()
+            && a.get_month() == b.get_month()
+            && a.get_date() == b.get_date()
+    };
+    if same(&d, &today) {
+        return "Today".into();
+    }
+    let y = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(
+        today.get_time() - 86_400_000.0,
+    ));
+    if same(&d, &y) {
+        return "Yesterday".into();
+    }
+    const M: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    format!(
+        "{} {} {}",
+        d.get_date(),
+        M[d.get_month() as usize],
+        d.get_full_year()
+    )
+}
+
 /// THE Nocturne default profile image — one unique design, the
 /// same for every new account and every contact without their own
 /// photo (Popeye, 29 Dec 2026). Uploaded photos (data:) always
@@ -292,6 +323,12 @@ pub struct Contact {
     pub verified: bool,
     #[serde(default)]
     pub wallpaper: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub muted: bool,
     #[serde(skip)]
     pub typing_until: f64,
 }

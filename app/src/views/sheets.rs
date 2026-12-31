@@ -44,6 +44,8 @@ pub(crate) fn Sheets(ui: Ui) -> impl IntoView {
         touch_y,
         set_touch_y,
         my_id,
+        set_tab,
+        set_profile_page,
         note_bundle,
         add_contact,
         ..
@@ -51,32 +53,83 @@ pub(crate) fn Sheets(ui: Ui) -> impl IntoView {
     view! {
             {move || show_new.get().then(|| {
                 let note_bundle = note_bundle.clone();
+                let (nq, set_nq) = signal(String::new());
                 view! {
-                    <div class="sheet-backdrop" on:click=move |_| set_show_new.set(false)>
-                        <div class="sheet" on:click=move |ev| ev.stop_propagation()>
-                            <div style="display:flex;align-items:center"><h3>"New chat"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_show_new.set(false)>"✕"</button></div>
-                            <label class="sub">"Paste their invite code"</label>
-                            <EditField value=invite_in set_value=set_invite_in placeholder="nocturne-XXXX-XXXX" autocap="none" multiline=true class="edit-multiline" />
-                            <button style="width:100%" on:click=move |_| add_contact.with_value(|f| f())>"Start encrypted chat"</button>
-                            {move || (!notice.get().is_empty()).then(|| view! { <p class="error-text">{notice.get()}</p> })}
-                            <button class="ghost" style="width:100%" on:click=move |_| {
+                    <section class="screen scroll newchat-screen">
+                        <div class="sig-nav newchat-nav">
+                            <button class="ghost back" aria-label="Back" on:click=move |_| set_show_new.set(false)>"‹"</button>
+                            <b>"New message"</b><span></span>
+                        </div>
+                        <div class="search-row" style="padding:0 0 8px">
+                            <div class="search-wrap">
+                                <EditField value=nq set_value=set_nq placeholder="Search" autocap="none" />
+                            </div>
+                        </div>
+                        <div class="card options">
+                            <button class="option-row" on:click=move |_| {
+                                let _ = js_sys::eval("var e=document.getElementById('new-group-name');if(e){e.scrollIntoView({behavior:'smooth',block:'center'});e.focus();}");
+                            }><span class="nc-icon">"👥"</span><span class="row-label">"New group"</span></button>
+                            <button class="option-row" on:click=move |_| {
                                 set_contacts.update(|list| {
                                     if !list.iter().any(|c| c.note_to_self) {
                                         let bundle = serde_json::from_str::<PublicBundle>(
                                             &String::from_utf8(URL_SAFE_NO_PAD.decode(note_bundle.trim_start_matches("nocturne-pq1.")).unwrap_or_default()).unwrap_or_default()
                                         ).unwrap_or(PublicBundle { version: 1, identity_id: "self".into(), display_name: "Note to self".into(), signing_public_key: String::new(), x25519_public_key: String::new(), mlkem_encapsulation_key: String::new(), signature: String::new() });
-                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false, wallpaper: String::new(), typing_until: 0.0 });
+                                        list.insert(0, Contact { bundle, messages: vec![], unread: 0, group_name: None, members: vec![], note_to_self: true, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false, wallpaper: String::new(), pinned: false, archived: false, muted: false, typing_until: 0.0 });
                                         save_contacts(list);
                                     }
                                 });
-                                set_active.set(0); set_show_new.set(false); set_in_chat.set(true);
-                            }>"📝 Note to self"</button>
-                            <label class="sub">"New group (all your contacts)"</label>
+                                let idx = contacts.get_untracked().iter().position(|c| c.note_to_self).unwrap_or(0);
+                                set_active.set(idx); set_show_new.set(false); set_in_chat.set(true);
+                            }><span class="nc-icon">"📝"</span><span class="row-label">"Note to self"</span></button>
+                        </div>
+                        <div class="group-label">"Nocturne contacts"</div>
+                        <div class="card options">
+                            {move || {
+                                let q = nq.get().to_lowercase();
+                                let rows: Vec<_> = contacts.get().into_iter().enumerate()
+                                    .filter(|(_, c)| !c.note_to_self && (q.is_empty()
+                                        || c.bundle.display_name.to_lowercase().contains(&q)
+                                        || c.group_name.as_deref().unwrap_or_default().to_lowercase().contains(&q)))
+                                    .collect();
+                                if rows.is_empty() {
+                                    view! { <p class="sub" style="padding:12px 0">"No contacts yet — add someone with their invite code below."</p> }.into_any()
+                                } else {
+                                    rows.into_iter().map(|(i, c)| {
+                                        let name = if let Some(g) = &c.group_name { g.clone() }
+                                            else if !c.name_override.is_empty() { c.name_override.clone() }
+                                            else { c.bundle.display_name.clone() };
+                                        let av = if c.avatar.starts_with("data:") { c.avatar.clone() }
+                                            else if let Some(g) = &c.group_name { default_avatar(&format!("group-{g}")) }
+                                            else { default_avatar(&c.bundle.identity_id) };
+                                        view! {
+                                            <button class="option-row nc-contact" on:click=move |_| {
+                                                set_contacts.update(|list| { if let Some(cc) = list.get_mut(i) { cc.unread = 0; cc.archived = false; } save_contacts(list); });
+                                                set_active.set(i); set_show_new.set(false); set_in_chat.set(true);
+                                            }>
+                                                <span class="nc-avatar"><img src=av alt="" /></span>
+                                                <span class="row-label">{name}</span>
+                                            </button>
+                                        }
+                                    }).collect_view().into_any()
+                                }
+                            }}
+                        </div>
+                        <div class="group-label">"Add by invite code"</div>
+                        <div class="card options nc-invite">
+                            <EditField value=invite_in set_value=set_invite_in placeholder="nocturne-XXXX-XXXX" autocap="none" multiline=true class="edit-multiline" />
+                            <button class="btn-primary" style="width:100%" on:click=move |_| add_contact.with_value(|f| f())>"Start encrypted chat"</button>
+                            {move || (!notice.get().is_empty()).then(|| view! { <p class="error-text">{notice.get()}</p> })}
+                        </div>
+                        <div class="group-label">"New group"</div>
+                        <div class="card options nc-invite">
+                            <p class="sub">"All your Nocturne contacts join the group."</p>
                             <div style="display:flex;gap:8px">
-                                <EditField value=group_name_in set_value=set_group_name_in placeholder="Group name" />
+                                <EditField id="new-group-name" value=group_name_in set_value=set_group_name_in placeholder="Group name" />
                                 <button on:click=move |_| {
                                     let name = group_name_in.get_untracked().trim().to_string();
                                     if name.is_empty() { set_notice.set("Give the group a name.".into()); return; }
+                                    let mut created = false;
                                     set_contacts.update(|list| {
                                         let members: Vec<PublicBundle> = list.iter()
                                             .filter(|c| !c.note_to_self && c.group_name.is_none())
@@ -84,15 +137,22 @@ pub(crate) fn Sheets(ui: Ui) -> impl IntoView {
                                         if members.len() < 2 { set_notice.set("Add at least 2 contacts first.".into()); return; }
                                         let anchor = members[0].clone();
                                         list.push(Contact { bundle: anchor, messages: vec![], unread: 0,
-                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false, wallpaper: String::new(), typing_until: 0.0 });
+                                            group_name: Some(name), members, note_to_self: false, blocked: false, disappear_secs: default_disappear(), avatar: String::new(), name_override: String::new(), disappear_from: 0.0, verified: false, wallpaper: String::new(), pinned: false, archived: false, muted: false, typing_until: 0.0 });
                                         save_contacts(list);
+                                        created = true;
                                     });
-                                    set_group_name_in.set(String::new()); set_show_new.set(false);
-                                }>"👥 Create"</button>
+                                    if created { set_group_name_in.set(String::new()); set_show_new.set(false); }
+                                }>"Create"</button>
                             </div>
-                            <p class="sub">{move || notice.get()}</p>
                         </div>
-                    </div>
+                        <div class="card options">
+                            <button class="option-row" on:click=move |_| {
+                                set_show_new.set(false);
+                                set_profile_page.set("invite".into());
+                                set_tab.set("profile".into());
+                            }><span class="nc-icon">"✉️"</span><span class="row-label">"Invite to Nocturne"</span><span class="chev">"›"</span></button>
+                        </div>
+                    </section>
                 }
             })}
 
@@ -246,7 +306,33 @@ pub(crate) fn Sheets(ui: Ui) -> impl IntoView {
                             let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
                             if (0.0..80.0).contains(&start) && (ev.client_x() as f64) - start > 70.0 && dy < 70.0 { set_show_options.set(false); }
                         }>
-                            <div class="topbar settings-topbar"><button class="ghost back options-back-btn" aria-label="Back to chat" on:click=move |_| set_show_options.set(false)>"‹"</button><b>"Chat options"</b></div>
+                            <div class="topbar settings-topbar"><button class="ghost back options-back-btn" aria-label="Back to chat" on:click=move |_| set_show_options.set(false)>"‹"</button><b>"Chat settings"</b><span></span></div>
+                            {contact.clone().map(|c| {
+                                let name = if c.note_to_self { "Note to self".to_string() }
+                                    else if let Some(g) = &c.group_name { g.clone() }
+                                    else if !c.name_override.is_empty() { c.name_override.clone() }
+                                    else { c.bundle.display_name.clone() };
+                                let av = if c.avatar.starts_with("data:") { c.avatar.clone() } else { default_avatar(&c.bundle.identity_id) };
+                                view! {
+                                    <div class="chat-settings-head">
+                                        <span class="cs-avatar"><img src=av alt="" /></span>
+                                        <b>{name}</b>
+                                        <span class="sub mono">{c.bundle.identity_id.clone()}</span>
+                                    </div>
+                                    <div class="card options">
+                                        <button class="option-row" on:click=move |_| {
+                                            set_contacts.update(|list| { if let Some(cc) = list.get_mut(active.get_untracked()) { cc.muted = !cc.muted; } save_contacts(list); });
+                                        }><span class="option-icon">"🔕"</span><span class="row-label">"Mute notifications"</span>{move || contacts.get().get(active.get()).map(|c| c.muted).unwrap_or(false).then(|| view!{<span class="row-check">"✓"</span>})}</button>
+                                        <button class="option-row" on:click=move |_| {
+                                            set_contacts.update(|list| { if let Some(cc) = list.get_mut(active.get_untracked()) { cc.pinned = !cc.pinned; } save_contacts(list); });
+                                        }><span class="option-icon">"📌"</span><span class="row-label">"Pin chat"</span>{move || contacts.get().get(active.get()).map(|c| c.pinned).unwrap_or(false).then(|| view!{<span class="row-check">"✓"</span>})}</button>
+                                        <button class="option-row" on:click=move |_| {
+                                            set_contacts.update(|list| { if let Some(cc) = list.get_mut(active.get_untracked()) { cc.archived = !cc.archived; } save_contacts(list); });
+                                            set_show_options.set(false); set_in_chat.set(false);
+                                        }><span class="option-icon">"🗄"</span><span class="row-label">{move || if contacts.get().get(active.get()).map(|c| c.archived).unwrap_or(false) { "Unarchive chat" } else { "Archive chat" }}</span></button>
+                                    </div>
+                                }
+                            })}
                             {contact.clone().filter(|c| !c.note_to_self && c.group_name.is_none()).map(|c| {
                                 let sn = safety_number(&my_id, &c.bundle.identity_id);
                                 let verified = c.verified;
@@ -336,7 +422,7 @@ pub(crate) fn Sheets(ui: Ui) -> impl IntoView {
                                     save_contacts(list);
                                 });
                                 set_show_options.set(false);
-                            }><span class="row-label">"Block / unblock"</span></button>
+                            }><span class="row-label">{move || if contacts.get().get(active.get()).map(|c| c.blocked).unwrap_or(false) { "Unblock" } else { "Block" }}</span></button>
                             <button class="option-row danger-row" on:click=move |_| {
                                 set_contacts.update(|list| {
                                     let i = active.get_untracked();

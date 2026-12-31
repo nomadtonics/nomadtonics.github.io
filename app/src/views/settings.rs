@@ -36,7 +36,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
         name_in,
         set_name_in,
         my_name,
-        contacts: _,
+        contacts,
         set_contacts,
         notice,
         set_notice,
@@ -45,6 +45,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
         show_recovery,
         set_show_recovery,
         tab,
+        set_tab,
         in_chat,
         profile_page,
         set_profile_page,
@@ -72,7 +73,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
                     if (0.0..40.0).contains(&start) && (ev.client_x() as f64) - start > 80.0 && dy < 60.0 { set_profile_page.set("main".into()); }
                 }>
-                <div class="sig-nav" class:hidden=move || profile_page.get() != "main"><span></span><b>"Settings"</b><span></span></div>
+                <div class="sig-nav" class:hidden=move || profile_page.get() != "main"><button class="ghost back sig-back" aria-label="Back to chats" on:click=move |_| set_tab.set("chats".into())>"‹"</button><b>"Settings"</b><span></span></div>
                 <div class="card options sig-profile-card" class:hidden=move || profile_page.get() != "main">
                     <button class="option-row sig-profile-row" on:click=move |_| set_profile_page.set("profile".into())>
                         <span class="sig-profile-photo" on:click=move |ev| { ev.stop_propagation(); view_avatar(); }>
@@ -167,6 +168,13 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "profile">
+                    <div class="chat-settings-head">
+                        <span class="cs-avatar" on:click=move |_| view_avatar()>
+                        {{ let my_id_av=my_id.clone(); move || { let a=avatar.get(); let src=if a.starts_with("data:"){a}else{default_avatar(&my_id_av)}; view!{<img src=src alt="Profile photo"/>}.into_any() } }}
+                        </span>
+                        <b>{move || my_name.get()}</b>
+                        <span class="sub mono">{my_id.clone()}</span>
+                    </div>
                     <label class="field-label">"Display name"</label>
                     <div style="display:flex;gap:8px">
                         <EditField value=name_in set_value=set_name_in placeholder="Display name" />
@@ -187,6 +195,12 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     <p class="sub">{move || notice.get()}</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "recovery">
+                    <div class="group-label">"Nocturne ID"</div>
+                    <div class="card options"><button class="option-row" on:click={
+                        let idc = my_id.clone();
+                        move |_| { let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({idc:?})")); set_notice.set("Nocturne ID copied ✓".into()); }
+                    }>{sig_icon("copy")}<span class="row-label mono">{my_id.clone()}</span></button></div>
+                    <div class="group-label">"Recovery"</div>
                     <p class="sub">"Your 24 words log you back into this exact account on any device. Anyone with them IS you — keep them offline and secret."</p>
                     <div class="card options"><button class="option-row" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
                         {sig_icon("key")}<span class="row-label">{move || if show_recovery.get() { "Hide 24 words" } else { "Show 24 words" }}</span><span class="chev">"›"</span>
@@ -242,6 +256,24 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                                 }><span class="row-label">{*label}</span>{move || (default_timer.get() == secs).then(|| view!{<span class="row-check">"✓"</span>})}</button> }
                         }).collect_view()}
                     </div>
+                    <div class="group-label">"Blocked"</div>
+                    <div class="card options">
+                        {move || {
+                            let blocked: Vec<_> = contacts.get().into_iter().enumerate().filter(|(_, c)| c.blocked).collect();
+                            if blocked.is_empty() {
+                                view! { <p class="sub" style="padding:12px 0">"No blocked contacts."</p> }.into_any()
+                            } else {
+                                blocked.into_iter().map(|(i, c)| {
+                                    let name = if !c.name_override.is_empty() { c.name_override.clone() } else { c.bundle.display_name.clone() };
+                                    view! { <button class="option-row" on:click=move |_| {
+                                        set_contacts.update(|list| { if let Some(cc) = list.get_mut(i) { cc.blocked = false; } save_contacts(list); });
+                                        set_notice.set("Unblocked.".into());
+                                    }><span class="row-label">{name}</span><span class="row-value">"Unblock"</span></button> }
+                                }).collect_view().into_any()
+                            }
+                        }}
+                    </div>
+                    <div class="group-label">"Data"</div>
                     <div class="card options">
                         <button class="option-row danger-row" on:click=move |_| {
                             set_contacts.set(vec![]); save_contacts_force(&[]);
@@ -269,12 +301,16 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "notifications" && profile_page.get() != "appearance">
                     <div class="group-label" class:hidden=move || profile_page.get() != "appearance">"Theme"</div>
                     <div class="card options" class:hidden=move || profile_page.get() != "appearance">
-                        <button class="option-row" on:click=move |_| {
-                            let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
-                            set("nocturne.rust.theme", next);
-                            set_theme.set(next.into());
-                        }>{move || sig_icon(if theme.get()=="dark"{"sun"}else{"moon"})}<span class="row-label">"Theme"</span><span class="row-value">{move || if theme.get() == "dark" { "Dark" } else { "Light" }}</span><span class="chev">"›"</span></button>
+                        {[("light","Light","sun"),("dark","Dark","moon")].iter().map(|(key,label,icon)| {
+                            let key = key.to_string();
+                            let key2 = key.clone();
+                            view! { <button class="option-row" on:click=move |_| {
+                                set("nocturne.rust.theme", &key);
+                                set_theme.set(key.clone());
+                            }>{sig_icon(icon)}<span class="row-label">{*label}</span>{move || (theme.get() == key2).then(|| view!{<span class="row-check">"✓"</span>})}</button> }
+                        }).collect_view()}
                     </div>
+                    <p class="sub sig-footer" class:hidden=move || profile_page.get() != "appearance">"Chat colours and wallpapers are set per chat from chat settings."</p>
                     <div class="group-label" class:hidden=move || profile_page.get() != "notifications">"Notifications"</div>
                     <div class="card options" class:hidden=move || profile_page.get() != "notifications">
                         <button class="option-row install-row" on:click=move |_| {
@@ -302,7 +338,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v52 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v53 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">
