@@ -16,15 +16,10 @@
 <script>
 // Pre-paint theme: no dark flash for light-theme users.
 try{var __t=localStorage.getItem('nocturne.rust.theme');if(__t==='light'){document.documentElement.style.background='#f2f2f7';document.documentElement.style.colorScheme='light';var __m=document.querySelector('meta[name="theme-color"]');if(__m)__m.setAttribute('content','#f2f2f7');}}catch(_){}
-// v35 RADICAL SIMPLIFICATION (31 Dec 2026, Popeye: v28-v34
-// incremental keyboard-geometry patches all glitched on iPhone).
-// The entire --kb/--kb-pad/visualViewport geometry system is
-// GONE. Plain layout (see v35 CSS block): 100dvh root, header
-// fixed top, composer fixed bottom, #msgs absolute inset-0.
-// iOS pans the page for the keyboard natively, like any plain
-// web page. JS here does only three things: standalone class,
-// scroll-to-latest on new message / once after composer focus,
-// and a hidden debug readout (long-press About).
+// Keep the app frame aligned to the visible viewport. On iOS the
+// keyboard can resize and pan that viewport independently of 100dvh;
+// using its measured bounds avoids stacking CSS keyboard padding on
+// top of the native keyboard adjustment.
 (function(){
 try{
   var standalone=(window.navigator&&window.navigator.standalone===true)||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches);
@@ -47,7 +42,7 @@ function pinSoon(){
 }
 window.__nocturnePinSoon=pinSoon;
 window.__nocturnePinForce=function(){pinBottom=true;pinSoon();};
-window.__nocturneClearKb=function(){}; // legacy hook, no-op in v35
+window.__nocturneClearKb=function(){}; // legacy hook
 try{
   var mo=new MutationObserver(function(muts){
     for(var i=0;i<muts.length;i++){
@@ -60,32 +55,18 @@ try{
 document.addEventListener('load',function(e){
   if(e.target&&e.target.closest&&e.target.closest('#msgs'))pinSoon();
 },true);
-// v40 keyboard handling. iOS pans the visual viewport up by
-// vv.offsetTop when the keyboard opens, which drags fixed
-// chrome (header) off the top. Split the v31 count-once total
-// into its two parts: --vv-top = offsetTop (app top
-// compensation, header sticks at screen top) and
-// --kb = innerHeight - vv.height (shrink; screen padding-bottom
-// so composer sits above the accessory pill, painted with the
-// chat wallpaper). No prediction, no transform. Updated on vv
-// resize AND scroll, rAF-coalesced; cleared on blur.
-var vvSettle=0,vvRaf=0;
+// Use the visual viewport as the app's sole keyboard geometry source.
+var vvRaf=0;
 function applyVv(){
   if(vvRaf)return;
   vvRaf=requestAnimationFrame(function(){
     vvRaf=0;
     var vv=window.visualViewport;
     if(!vv)return;
-    var zoomed=vv.scale&&vv.scale>1.01;
-    var kb=zoomed?0:Math.max(0,window.innerHeight-vv.height);
-    var top=zoomed?0:Math.min(Math.max(0,vv.offsetTop),kb); // pan only counts with keyboard shrink; else app pushed down with black above
-    document.documentElement.style.setProperty('--kb',kb+'px');
-    document.documentElement.style.setProperty('--vv-top',top+'px');
-    clearTimeout(vvSettle);
-    vvSettle=setTimeout(function(){
-      var ae=document.activeElement;
-      if(ae&&ae.closest&&ae.closest('#composer'))pinSoon();
-    },250);
+    document.documentElement.style.setProperty('--vv-height',vv.height+'px');
+    document.documentElement.style.setProperty('--vv-top',vv.offsetTop+'px');
+    var ae=document.activeElement;
+    if(ae&&ae.closest&&ae.closest('#composer'))pinSoon();
   });
 }
 if(window.visualViewport){
@@ -94,13 +75,7 @@ if(window.visualViewport){
   applyVv();
 }
 document.addEventListener('focusout',function(){
-  setTimeout(function(){
-    var ae=document.activeElement;
-    if(!ae||!ae.closest||!ae.closest('[contenteditable="true"]')){
-      document.documentElement.style.setProperty('--kb','0px');
-      document.documentElement.style.setProperty('--vv-top','0px');
-    }
-  },50);
+  setTimeout(applyVv,50);
 },true);
 // Voice hold: kill iOS magnifier/callout/selection on the
 // non-editable controls only (v26: never inside an editable).
@@ -132,7 +107,7 @@ function debugText(){
   lines.push('scrollY='+Math.round(window.scrollY||0));
   var ae=document.activeElement;
   lines.push('focus='+(ae?(ae.id||ae.className||ae.tagName):'none'));
-  try{var cs2=getComputedStyle(document.documentElement);lines.push('--kb='+cs2.getPropertyValue('--kb')+' --vv-top='+cs2.getPropertyValue('--vv-top'));}catch(_){}
+  try{var cs2=getComputedStyle(document.documentElement);lines.push('--vv-height='+cs2.getPropertyValue('--vv-height')+' --vv-top='+cs2.getPropertyValue('--vv-top'));}catch(_){}
   lines.push(rect('.app'));
   lines.push(rect('.chat-topbar'));
   lines.push(rect('#composer'));
@@ -279,6 +254,7 @@ dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
 <link rel="stylesheet" href="/rust/style-eb60c749a94f4ff4.css"/>
-<link rel="modulepreload" href="/rust/nocturne-ui-4513942395b852e0.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-4513942395b852e0_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
+<link rel="modulepreload" href="/rust/nocturne-ui-4513942395b852e0.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-4513942395b852e0_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm">
+<style>.app{top:var(--vv-top,0px);height:var(--vv-height,100dvh)}.screen{padding-bottom:0}.screen.scroll{padding-bottom:calc(104px + var(--safe-bottom))}</style></head>
 <body><div id="splash" style="position:fixed;inset:0;display:grid;place-items:center;background:#000;color:#f5f5f7;font-family:system-ui"><div style="text-align:center"><div style="font-size:64px">🌙</div><p>Nocturne</p><p style="color:#9aa3c7;font-size:13px">post-quantum encrypted…</p></div></div></body>
 </html>
