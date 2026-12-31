@@ -8,6 +8,27 @@ use nocturne_applogic::incoming::*;
 use nocturne_applogic::state::*;
 use nocturne_coreclient::Identity;
 
+fn sig_icon(name: &str) -> AnyView {
+    let d=match name{
+  "person"=>"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8c1-3.5 3.8-5 7-5s6 1.5 7 5",
+  "key"=>"M14 10a4 4 0 1 0-4 4c.5 0 1-.1 1.4-.3L20 22l2-2-3-3 2-2-3.5-3.5A4 4 0 0 0 14 10Z",
+  "palette"=>"M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-2 0-1.4 1-2 2.4-2H18a3 3 0 0 0 3-3c0-6-4-11-9-11Z",
+  "chat"=>"M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5Z",
+  "bell"=>"M18 16H6c1.5-1.5 2-3 2-6a4 4 0 0 1 8 0c0 3 .5 4.5 2 6ZM10 19a2 2 0 0 0 4 0",
+  "lock"=>"M7 11V8a5 5 0 0 1 10 0v3M6 11h12v10H6zM12 15v3",
+  "invite"=>"M12 5v14M5 12h14M19 5a14 14 0 0 1 0 14M5 5a14 14 0 0 0 0 14",
+  "help"=>"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM9.5 9.5A2.5 2.5 0 1 1 12 12v1M12 17h.01",
+  "photo"=>"M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9h.01",
+  "trash"=>"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+  "share"=>"M12 15V4M8 7l4-4 4 4M5 13v7h14v-7",
+  "copy"=>"M9 9h11v11H9zM5 15H4V4h11v1",
+  "install"=>"M12 4v11M7 11l5 5 5-5M5 20h14",
+  "sun"=>"M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10ZM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19",
+  "moon"=>"M20 15A8.5 8.5 0 1 1 9 4a7 7 0 0 0 11 11Z",
+  _=>"M12 12h.01"};
+    view!{<svg class="sig-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d=d/></svg>}.into_any()
+}
+
 #[component]
 pub(crate) fn Settings(ui: Ui) -> impl IntoView {
     let Ui {
@@ -51,39 +72,24 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
                     if (0.0..40.0).contains(&start) && (ev.client_x() as f64) - start > 80.0 && dy < 60.0 { set_profile_page.set("main".into()); }
                 }>
-                <div class="profile-head" class:hidden=move || profile_page.get() != "main">
-                    <h2 class="profile-title">"Settings"</h2>
-                    <label class="profile-photo" title="View photo" on:click=move |_| view_avatar()>
-                        {{
-                            let my_id_av = my_id.clone();
-                            move || {
-                            let a = avatar.get();
-                            let src = if a.starts_with("data:") { a } else { default_avatar(&my_id_av) };
-                            view! { <img src=src alt="Profile photo" /> }.into_any()
-                            }
-                        }}
-                    </label>
-                    <h2 style="margin:12px 0 2px">{move || my_name.get()}</h2>
-                    <div class="mono">{my_id.clone()}</div>
+                <div class="sig-nav" class:hidden=move || profile_page.get() != "main"><span></span><b>"Settings"</b><span></span></div>
+                <div class="card options sig-profile-card" class:hidden=move || profile_page.get() != "main">
+                    <button class="option-row sig-profile-row" on:click=move |_| set_profile_page.set("profile".into())>
+                        <span class="sig-profile-photo" on:click=move |ev| { ev.stop_propagation(); view_avatar(); }>
+                        {{ let my_id_av=my_id.clone(); move || { let a=avatar.get(); let src=if a.starts_with("data:"){a}else{default_avatar(&my_id_av)}; view!{<img src=src alt="Profile photo"/>}.into_any() } }}
+                        </span>
+                        <span class="sig-profile-text"><b>{move || my_name.get()}</b><span class="sub mono">{my_id.clone()}</span></span>
+                        <span class="chev">"›"</span>
+                    </button>
                 </div>
-
-                {[vec![("👤","Profile","","profile"),
-                      ("🔑","Account","Recovery words","recovery"),
-                      ("🎨","Appearance","Theme","appearance"),
-                      ("💬","Chats","Invite and new chats","invite")],
-                  vec![("🔔","Notifications","Alerts","notifications"),
-                      ("🔒","Privacy","Encryption, disappearing messages","privacy"),
-                      ("🎟️","Invite friends","Fresh one-time codes","invite"),
-                      ("ℹ️","Help","About Nocturne","about")]].into_iter().map(|group| {
+                {[vec![("key","Account","recovery")],
+                  vec![("palette","Appearance","appearance"),("chat","Chats","chats"),("bell","Notifications","notifications"),("lock","Privacy","privacy")],
+                  vec![("invite","Invite friends","invite"),("help","Help","about")]].into_iter().map(|group| {
                     view! {
                     <div class="card options" class:hidden=move || profile_page.get() != "main">
-                    {group.into_iter().map(|(icon,title,sub,page)| {
-                        let page = page.to_string();
-                        view! { <button class="option-row" on:click=move |_| set_profile_page.set(page.clone())>
-                            <span class="option-icon">{icon}</span>
-                            <span style="flex:1;text-align:left"><b>{title}</b><div class="sub">{sub}</div></span>
-                            <span class="chev">"›"</span>
-                        </button> }
+                    {group.into_iter().map(|(icon,title,page)| {
+                        let page=page.to_string();
+                        view!{<button class="option-row" on:click=move |_| set_profile_page.set(page.clone())>{sig_icon(icon)}<span class="row-label">{title}</span><span class="chev">"›"</span></button>}
                     }).collect_view()}
                     </div>
                     }
@@ -91,7 +97,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="topbar settings-topbar" class:hidden=move || profile_page.get() == "main">
                     <button class="ghost back" on:click=move |_| set_profile_page.set("main".into())>"‹"</button>
                     <b>{move || match profile_page.get().as_str() {
-                        "invite" => "Invite friends", "profile" => "Profile", "recovery" => "Account",
+                        "invite" => "Invite friends", "profile" => "Profile", "recovery" => "Account", "chats" => "Chats",
                         "privacy" => "Privacy", "notifications" => "Notifications", "appearance" => "Appearance",
                         _ => "Help",
                     }}</b><span></span>
@@ -147,7 +153,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                         } else {
                             set_notice.set("Sharing is not available here — invite link copied ✓".into());
                         }
-                    }><span class="option-icon">"📤"</span><span class="row-label">"Send invite"</span><span class="chev">"›"</span></button>
+                    }>{sig_icon("share")}<span class="row-label">"Send invite"</span><span class="chev">"›"</span></button>
                     <button class="option-row" on:click=move |_| {
                         let code = fresh_invite.get_untracked();
                         if code.is_empty() {
@@ -156,7 +162,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                         }
                         let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({code:?})"));
                         set_notice.set("Invite code copied ✓".into());
-                    }><span class="option-icon">"📋"</span><span class="row-label">"Copy invite code"</span></button>
+                    }>{sig_icon("copy")}<span class="row-label">"Copy invite code"</span></button>
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
@@ -169,13 +175,13 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     <label class="field-label">"Profile photo"</label>
                     <p class="sub" style="white-space:normal">"Every new account starts with the same Nocturne moon image. Set your own image any time — it is never replaced unless you remove it."</p>
                     <div class="card options">
-                    <button class="option-row" on:click=move |_| pick_avatar()><span class="option-icon">"🖼️"</span><span class="row-label">{move || if avatar.get().starts_with("data:") { "Update photo" } else { "Set your photo" }}</span><span class="chev">"›"</span></button>
+                    <button class="option-row" on:click=move |_| pick_avatar()>{sig_icon("photo")}<span class="row-label">{move || if avatar.get().starts_with("data:") { "Update photo" } else { "Set your photo" }}</span><span class="chev">"›"</span></button>
                     {move || avatar.get().starts_with("data:").then(|| view! {
                         <button class="option-row danger-row" on:click=move |_| {
                             set("nocturne.rust.avatar", "");
                             set_avatar.set(String::new());
                             set_notice.set("Photo removed — back to the Nocturne default image.".into());
-                        }><span class="option-icon">"🗑️"</span><span class="row-label">"Remove photo"</span></button>
+                        }>{sig_icon("trash")}<span class="row-label">"Remove photo"</span></button>
                     })}
                     </div>
                     <p class="sub">{move || notice.get()}</p>
@@ -183,7 +189,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "recovery">
                     <p class="sub">"Your 24 words log you back into this exact account on any device. Anyone with them IS you — keep them offline and secret."</p>
                     <div class="card options"><button class="option-row" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
-                        <span class="option-icon">"🔑"</span><span class="row-label">{move || if show_recovery.get() { "Hide 24 words" } else { "Show 24 words" }}</span><span class="chev">"›"</span>
+                        {sig_icon("key")}<span class="row-label">{move || if show_recovery.get() { "Hide 24 words" } else { "Show 24 words" }}</span><span class="chev">"›"</span>
                     </button></div>
                     {move || show_recovery.get().then(|| {
                         match get("nocturne.rust.phrase") {
@@ -203,7 +209,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts."</p>
                     <p class="sub">"Storage: identity, contacts and chats live only on this device."</p>
                     </div>
-                    <div class="group-label">"⏳ Default disappearing messages"</div>
+                    <div class="group-label">"Default disappearing messages"</div>
                     <div class="card options">
                         {[(0u64,"Off"),(300,"5 min"),(3600,"1 hour"),(86400,"1 day"),(604800,"1 week")].iter().map(|(secs,label)| {
                             let secs = *secs;
@@ -267,28 +273,36 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                             let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
                             set("nocturne.rust.theme", next);
                             set_theme.set(next.into());
-                        }><span class="option-icon">{move || if theme.get() == "dark" { "☀️" } else { "🌙" }}</span><span class="row-label">"Theme"</span><span class="row-value">{move || if theme.get() == "dark" { "Dark" } else { "Light" }}</span><span class="chev">"›"</span></button>
+                        }>{move || sig_icon(if theme.get()=="dark"{"sun"}else{"moon"})}<span class="row-label">"Theme"</span><span class="row-value">{move || if theme.get() == "dark" { "Dark" } else { "Light" }}</span><span class="chev">"›"</span></button>
                     </div>
                     <div class="group-label" class:hidden=move || profile_page.get() != "notifications">"Notifications"</div>
                     <div class="card options" class:hidden=move || profile_page.get() != "notifications">
                         <button class="option-row install-row" on:click=move |_| {
                             let _ = js_sys::eval("window.__nocturneInstall&&window.__nocturneInstall()");
                             set_notice.set("If no install prompt appeared: browser menu → Install app / Add to Home Screen.".into());
-                        }><span class="option-icon">"📲"</span><span class="row-label">"Install Nocturne"</span><span class="chev">"›"</span></button>
+                        }>{sig_icon("install")}<span class="row-label">"Install Nocturne"</span><span class="chev">"›"</span></button>
                         <button class="option-row" disabled=move || push_perm.get() == "granted" on:click={
                             let identity = identity.clone();
                             move |_| {
                                 enable_push(&identity);
                                 let _ = js_sys::eval("setTimeout(function(){try{window.__nocturnePushPerm=('Notification' in window)?Notification.permission:'unsupported';}catch(_){}},1500)");
                             }
-                        }><span class="option-icon">"🔔"</span><span class="row-label">{move || match push_perm.get().as_str() { "granted" => "Push notifications on", "denied" => "Push notifications blocked", _ => "Enable push notifications" }}</span>{move || (push_perm.get() == "granted").then(|| view!{<span class="row-check">"✓"</span>})}</button>
+                        }>{sig_icon("bell")}<span class="row-label">{move || match push_perm.get().as_str() { "granted" => "Push notifications on", "denied" => "Push notifications blocked", _ => "Enable push notifications" }}</span>{move || (push_perm.get() == "granted").then(|| view!{<span class="row-check">"✓"</span>})}</button>
                     </div>
                     <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "chats">
+                    <div class="card options">
+                        <button class="option-row" on:click=move |_| set_profile_page.set("invite".into())>{sig_icon("invite")}<span class="row-label">"Invite friends"</span><span class="chev">"›"</span></button>
+                        <button class="option-row" on:click=move |_| set_profile_page.set("privacy".into())>{sig_icon("lock")}<span class="row-label">"Disappearing messages"</span><span class="row-value">{move || match default_timer.get(){0=>"Off",300=>"5 min",3600=>"1 hour",86400=>"1 day",_=>"1 week"}}</span><span class="chev">"›"</span></button>
+                        <button class="option-row" on:click=move |_| set_profile_page.set("appearance".into())>{sig_icon("palette")}<span class="row-label">"Theme"</span><span class="row-value">{move || if theme.get()=="dark"{"Dark"}else{"Light"}}</span><span class="chev">"›"</span></button>
+                    </div>
+                    <p class="sub sig-footer">"Chats are sorted by latest message. Wallpapers are set per chat from chat options."</p>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v51 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v52 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">
