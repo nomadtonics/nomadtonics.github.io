@@ -849,7 +849,6 @@ fn App() -> impl IntoView {
 
             // ---------- Chat ----------
             <section class="screen chat-screen" class:hidden=move || !in_chat.get() || show_options.get()
-                style=move || contacts.get().get(active.get()).map(|c| wallpaper_style(&c.wallpaper)).unwrap_or_default()
                 on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_touch_y.set(ev.client_y() as f64); }
                 on:pointercancel=move |_| set_touch_x.set(-9999.0)
                 on:pointerup=move |ev| {
@@ -904,6 +903,7 @@ fn App() -> impl IntoView {
                     </div>
                 })}
                 <div id="msgs" class:hidden=move || contacts.get().is_empty()
+                    style=move || contacts.get().get(active.get()).map(|c| wallpaper_style(&c.wallpaper)).unwrap_or_default()
                     on:pointerup=move |ev| {
                         // Tap (not scroll/swipe/long-press drag) on the
                         // chat screen dismisses the keyboard.
@@ -1976,7 +1976,7 @@ fn App() -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v40 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v41 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">

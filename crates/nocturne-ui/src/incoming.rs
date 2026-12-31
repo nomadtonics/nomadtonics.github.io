@@ -46,11 +46,11 @@ pub(crate) fn chat_is_open(contact_id: &str, group_name: Option<&str>) -> bool {
 
 pub(crate) fn wallpaper_style(key: &str) -> String {
     match key {
-        "midnight" => "background:linear-gradient(180deg,#0b1026,#05070f);background-size:100% 100dvh;background-repeat:no-repeat".into(),
-        "violet" => "background:linear-gradient(180deg,#241445,#0d0820);background-size:100% 100dvh;background-repeat:no-repeat".into(),
-        "forest" => "background:linear-gradient(180deg,#0c2418,#05130c);background-size:100% 100dvh;background-repeat:no-repeat".into(),
-        "ember" => "background:linear-gradient(180deg,#2a1408,#140a05);background-size:100% 100dvh;background-repeat:no-repeat".into(),
-        "ocean" => "background:linear-gradient(180deg,#08222e,#04141c);background-size:100% 100dvh;background-repeat:no-repeat".into(),
+        "midnight" => "background:linear-gradient(180deg,#0b1026,#05070f);background-color:#05070f;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "violet" => "background:linear-gradient(180deg,#241445,#0d0820);background-color:#0d0820;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "forest" => "background:linear-gradient(180deg,#0c2418,#05130c);background-color:#05130c;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "ember" => "background:linear-gradient(180deg,#2a1408,#140a05);background-color:#140a05;background-size:100% 100%;background-repeat:no-repeat".into(),
+        "ocean" => "background:linear-gradient(180deg,#08222e,#04141c);background-color:#04141c;background-size:100% 100%;background-repeat:no-repeat".into(),
         _ => String::new(),
     }
 }
