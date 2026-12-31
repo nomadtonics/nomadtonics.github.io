@@ -2,3 +2,6 @@
 /dist
 *.key
 nocturne-relay-state.json
+.DS_Store
+app/nocturne-ui-*.js
+app/style-*.css

@@ -121,8 +121,7 @@ pub async fn run() {
         .allow_headers(Any);
     let app = Router::new()
         .route("/", get(|| async { no_cache_html(RUST_HTML) }))
-        .route("/legacy", get(|| async { no_cache_html(APP_HTML) }))
-        .route("/index.html", get(|| async { no_cache_html(APP_HTML) }))
+        .route("/index.html", get(|| async { no_cache_html(RUST_HTML) }))
         .route(
             "/manifest.webmanifest",
             get(|| async {

@@ -1,0 +1,300 @@
+//! Profile and settings subpages.
+
+use crate::components::EditField;
+use crate::context::Ui;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use nocturne_applogic::incoming::*;
+use nocturne_applogic::state::*;
+use nocturne_coreclient::Identity;
+
+#[component]
+pub(crate) fn Settings(ui: Ui) -> impl IntoView {
+    let Ui {
+        identity,
+        name_in,
+        set_name_in,
+        my_name,
+        contacts: _,
+        set_contacts,
+        notice,
+        set_notice,
+        avatar,
+        set_avatar,
+        show_recovery,
+        set_show_recovery,
+        tab,
+        in_chat,
+        profile_page,
+        set_profile_page,
+        fresh_invite,
+        set_fresh_invite,
+        theme,
+        set_theme,
+        default_timer,
+        set_default_timer,
+        push_perm,
+        touch_x,
+        set_touch_x,
+        touch_y,
+        set_touch_y,
+        my_id,
+        save_name,
+        ..
+    } = ui;
+    view! {
+            <section class="screen scroll" id="profile-scroll" class:hidden=move || tab.get() != "profile" || in_chat.get()
+                on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_touch_y.set(ev.client_y() as f64); }
+                on:pointercancel=move |_| set_touch_x.set(-9999.0)
+                on:pointerup=move |ev| {
+                    let start = touch_x.get_untracked();
+                    let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
+                    if (0.0..40.0).contains(&start) && (ev.client_x() as f64) - start > 80.0 && dy < 60.0 { set_profile_page.set("main".into()); }
+                }>
+                <div class="profile-head" class:hidden=move || profile_page.get() != "main">
+                    <h2 class="profile-title">"Profile and settings"</h2>
+                    <label class="profile-photo" title="Change photo" on:click=move |_| pick_avatar()>
+                        {{
+                            let my_id_av = my_id.clone();
+                            move || {
+                            let a = avatar.get();
+                            let src = if a.starts_with("data:") { a } else { default_avatar(&my_id_av) };
+                            view! { <img src=src alt="Profile photo" /> }.into_any()
+                            }
+                        }}
+                    </label>
+                    <h2 style="margin:12px 0 2px">{move || my_name.get()}</h2>
+                    <div class="mono">{my_id.clone()}</div>
+                    <button class="edit-photo-btn" on:click=move |_| pick_avatar()>"Edit photo"</button>
+                </div>
+
+                {[vec![("🎟️","Invite","Generate a fresh one-time code","invite"),
+                      ("👤","Profile","Name and photo","profile"),
+                      ("🔑","Recovery words","Your 24 words","recovery")],
+                  vec![("🔒","Privacy & security","Encryption, blocked chats","privacy"),
+                      ("🔔","Notifications & appearance","Alerts and theme","settings"),
+                      ("ℹ️","About & help","Version and guidance","about")]].into_iter().map(|group| {
+                    view! {
+                    <div class="card options" class:hidden=move || profile_page.get() != "main">
+                    {group.into_iter().map(|(icon,title,sub,page)| {
+                        let page = page.to_string();
+                        view! { <button class="option-row" on:click=move |_| set_profile_page.set(page.clone())>
+                            <span class="option-icon">{icon}</span>
+                            <span style="flex:1;text-align:left"><b>{title}</b><div class="sub">{sub}</div></span>
+                            <span class="chev">"›"</span>
+                        </button> }
+                    }).collect_view()}
+                    </div>
+                    }
+                }).collect_view()}
+                <div class="topbar settings-topbar" class:hidden=move || profile_page.get() == "main">
+                    <button class="ghost back" on:click=move |_| set_profile_page.set("main".into())>"‹"</button>
+                    <b>{move || match profile_page.get().as_str() {
+                        "invite" => "Invite", "profile" => "Profile", "recovery" => "Recovery words",
+                        "privacy" => "Privacy & security", "settings" => "Notifications & appearance",
+                        _ => "About & help",
+                    }}</b><span></span>
+                </div>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "invite">
+                    <p class="sub">"Every invite is fresh and works once. Generate a new code for each person — there is no common code for your profile."</p>
+                    {move || (!fresh_invite.get().is_empty()).then(|| {
+                        let code = fresh_invite.get();
+                        let url = format!("https://nocturne-hv4p.onrender.com/?invite={code}");
+                        let svg = qrcode::QrCode::new(url.as_bytes())
+                            .map(|qr| qr.render::<qrcode::render::svg::Color>().min_dimensions(220, 220).build())
+                            .unwrap_or_default();
+                        view! {
+                            <div class="invite-wrap">
+                                <div class="mono invite-code">{code}</div>
+                                <div class="invite-qr" inner_html=svg></div>
+                                <p class="sub invite-caption">"Friend scans this with their camera — it opens Nocturne with your invite ready."</p>
+                            </div>
+                        }
+                    })}
+                    <button class="btn-primary" on:click={
+                        move |_| {
+                            spawn_local(async move {
+                                let identity = load_identity();
+                                let body = serde_json::json!({"identity_id": identity.id()});
+                                if let Some(resp) = signed_post(&identity, "/v1/invites/new", &body).await {
+                                    if let Ok(data) = resp.json::<serde_json::Value>().await {
+                                        if let Some(code) = data.get("invite_code").and_then(|v| v.as_str()) {
+                                            set_fresh_invite.set(format!("nocturne-{code}"));
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    }>"Generate new invite code"</button>
+                    <div class="card options">
+                    <button class="option-row" on:click=move |_| {
+                        let code = fresh_invite.get_untracked();
+                        if code.is_empty() {
+                            set_notice.set("Generate a code first, then send it.".into());
+                            return;
+                        }
+                        let url = format!("https://nocturne-hv4p.onrender.com/?invite={code}");
+                        let text = format!("Join me on Nocturne — private, post-quantum encrypted messaging. Your one-time invite code: {code}");
+                        // Web Share where available (iOS/Android share
+                        // sheet); otherwise fall back to copying the
+                        // invite link, same as the copy option below.
+                        let shared = js_sys::eval(&format!(
+                            "(function(){{if(navigator.share){{navigator.share({{title:'Nocturne invite',text:{text:?},url:{url:?}}}).catch(function(){{}});return true;}}if(navigator.clipboard){{navigator.clipboard.writeText({url:?});}}return false;}})()"
+                        )).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+                        if shared {
+                            set_notice.set("Choose where to send your invite…".into());
+                        } else {
+                            set_notice.set("Sharing is not available here — invite link copied ✓".into());
+                        }
+                    }><span class="option-icon">"📤"</span><span class="row-label">"Send invite"</span><span class="chev">"›"</span></button>
+                    <button class="option-row" on:click=move |_| {
+                        let code = fresh_invite.get_untracked();
+                        if code.is_empty() {
+                            set_notice.set("Generate a code first, then copy it.".into());
+                            return;
+                        }
+                        let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({code:?})"));
+                        set_notice.set("Invite code copied ✓".into());
+                    }><span class="option-icon">"📋"</span><span class="row-label">"Copy invite code"</span></button>
+                    </div>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "profile">
+                    <label class="field-label">"Display name"</label>
+                    <div style="display:flex;gap:8px">
+                        <EditField value=name_in set_value=set_name_in placeholder="Display name" />
+                        <button on:click=move |_| save_name.with_value(|f| f())>"Save"</button>
+                    </div>
+                    <label class="field-label">"Profile photo"</label>
+                    <p class="sub" style="white-space:normal">"Every new account starts with the same Nocturne moon image. Set your own image any time — it is never replaced unless you remove it."</p>
+                    <div class="card options">
+                    <button class="option-row" on:click=move |_| pick_avatar()><span class="option-icon">"🖼️"</span><span class="row-label">{move || if avatar.get().starts_with("data:") { "Update photo" } else { "Set your photo" }}</span><span class="chev">"›"</span></button>
+                    {move || avatar.get().starts_with("data:").then(|| view! {
+                        <button class="option-row danger-row" on:click=move |_| {
+                            set("nocturne.rust.avatar", "");
+                            set_avatar.set(String::new());
+                            set_notice.set("Photo removed — back to the Nocturne default image.".into());
+                        }><span class="option-icon">"🗑️"</span><span class="row-label">"Remove photo"</span></button>
+                    })}
+                    </div>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "recovery">
+                    <p class="sub">"Your 24 words log you back into this exact account on any device. Anyone with them IS you — keep them offline and secret."</p>
+                    <div class="card options"><button class="option-row" on:click=move |_| set_show_recovery.update(|v| *v = !*v)>
+                        <span class="option-icon">"🔑"</span><span class="row-label">{move || if show_recovery.get() { "Hide 24 words" } else { "Show 24 words" }}</span><span class="chev">"›"</span>
+                    </button></div>
+                    {move || show_recovery.get().then(|| {
+                        match get("nocturne.rust.phrase") {
+                            Some(phrase) => view! { <div class="word-grid">
+                                {phrase.split_whitespace().enumerate().map(|(i,w)| view! {
+                                    <div class="word"><span>{i+1}</span>{w.to_string()}</div>
+                                }).collect_view()}
+                            </div> }.into_any(),
+                            None => view! { <p class="sub" style="white-space:normal">"This account was created before 24-word recovery. Log out and sign up to get your 24 words."</p> }.into_any(),
+                        }
+                    })}
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "privacy">
+                    <div class="card info-card">
+                    <p class="sub">"Encryption: hybrid X25519 + ML-KEM-768 (PQE), sealed sender, one-time prekeys."</p>
+                    <p class="sub">"Relay: nocturne-hv4p.onrender.com (Axum) — ciphertext only, no accounts."</p>
+                    <p class="sub">"Storage: identity, contacts and chats live only on this device."</p>
+                    </div>
+                    <div class="group-label">"⏳ Default disappearing messages"</div>
+                    <div class="card options">
+                        {[(0u64,"Off"),(300,"5 min"),(3600,"1 hour"),(86400,"1 day"),(604800,"1 week")].iter().map(|(secs,label)| {
+                            let secs = *secs;
+                            view! { <button class="option-row"
+                                on:click=move |_| {
+                                    set("nocturne.rust.default_disappear", &secs.to_string());
+                                    set_default_timer.set(secs);
+                                    let from = now_ms();
+                                    set_contacts.update(|list| {
+                                        for c in list.iter_mut() {
+                                            c.disappear_secs = secs;
+                                            c.disappear_from = from;
+                                        }
+                                        save_contacts(list);
+                                    });
+                                    let secret = get("nocturne.rust.identity").unwrap_or_default();
+                                    spawn_local(async move {
+                                        if let Ok(id) = Identity::import_secret(&secret) {
+                                            for c in load_contacts().iter().filter(|c| !c.note_to_self) {
+                                                let payload = serde_json::json!({"timer": {"secs": secs, "from": from, "group": c.group_name.clone().unwrap_or_default()}}).to_string();
+                                                if c.group_name.is_some() {
+                                                    for member in &c.members { send_one(&id, member, &payload).await; }
+                                                } else {
+                                                    send_one(&id, &c.bundle, &payload).await;
+                                                }
+                                            }
+                                        }
+                                    });
+                                    set_notice.set(if secs == 0 { "Default disappearing: off".into() } else { "Default disappearing on for all chats ⏳".into() });
+                                }><span class="row-label">{*label}</span>{move || (default_timer.get() == secs).then(|| view!{<span class="row-check">"✓"</span>})}</button> }
+                        }).collect_view()}
+                    </div>
+                    <div class="card options">
+                        <button class="option-row danger-row" on:click=move |_| {
+                            set_contacts.set(vec![]); save_contacts_force(&[]);
+                            set_notice.set("All chats cleared.".into());
+                        }><span class="row-label">"Clear all chats"</span></button>
+                        <button class="option-row danger-row" on:click=move |_| {
+                            if let Some(s) = storage() {
+                                let _ = s.remove_item("nocturne.rust.identity");
+                                let _ = s.remove_item("nocturne.rust.prekeys");
+                                let _ = s.remove_item("nocturne.rust.contacts");
+                                let _ = s.remove_item("nocturne.rust.contacts.bak");
+                            }
+                            if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                        }><span class="row-label">"Reset identity"</span></button>
+                        <button class="option-row danger-row" on:click=move |_| {
+                            if let Some(s) = storage() {
+                                let _ = s.remove_item("nocturne.rust.identity");
+                                let _ = s.remove_item("nocturne.rust.prekeys");
+                            }
+                            if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                        }><span class="row-label">"Log out"</span></button>
+                    </div>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "settings">
+                    <div class="group-label">"Appearance"</div>
+                    <div class="card options">
+                        <button class="option-row" on:click=move |_| {
+                            let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
+                            set("nocturne.rust.theme", next);
+                            set_theme.set(next.into());
+                        }><span class="option-icon">{move || if theme.get() == "dark" { "☀️" } else { "🌙" }}</span><span class="row-label">"Theme"</span><span class="row-value">{move || if theme.get() == "dark" { "Dark" } else { "Light" }}</span><span class="chev">"›"</span></button>
+                    </div>
+                    <div class="group-label">"App"</div>
+                    <div class="card options">
+                        <button class="option-row install-row" on:click=move |_| {
+                            let _ = js_sys::eval("window.__nocturneInstall&&window.__nocturneInstall()");
+                            set_notice.set("If no install prompt appeared: browser menu → Install app / Add to Home Screen.".into());
+                        }><span class="option-icon">"📲"</span><span class="row-label">"Install Nocturne"</span><span class="chev">"›"</span></button>
+                        <button class="option-row" disabled=move || push_perm.get() == "granted" on:click={
+                            let identity = identity.clone();
+                            move |_| {
+                                enable_push(&identity);
+                                let _ = js_sys::eval("setTimeout(function(){try{window.__nocturnePushPerm=('Notification' in window)?Notification.permission:'unsupported';}catch(_){}},1500)");
+                            }
+                        }><span class="option-icon">"🔔"</span><span class="row-label">{move || match push_perm.get().as_str() { "granted" => "Push notifications on", "denied" => "Push notifications blocked", _ => "Enable push notifications" }}</span>{move || (push_perm.get() == "granted").then(|| view!{<span class="row-check">"✓"</span>})}</button>
+                    </div>
+                    <p class="sub">{move || notice.get()}</p>
+                </div>
+                <div class="settings-page" class:hidden=move || profile_page.get() != "about">
+                    <div class="card info-card">
+                    <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
+                    <p class="sub">"Version 0.4.0 · build v47 · prototype, unaudited."</p>
+                    </div>
+                    <div class="group-label">"Help"</div>
+                    <div class="card info-card">
+                    <p class="sub">"Share your invite code, paste theirs via ＋. Groups include all contacts. Note to self never leaves this device."</p>
+                    <p class="sub">"Save your 24 recovery words — they are the only way back in."</p>
+                    </div>
+                </div>
+            </section>
+    }
+}

@@ -19,7 +19,7 @@ Privacy-first, post-quantum messaging. Pure Rust. No phone, no email, no account
   Responsive: full-screen mobile flow, desktop split (app in left column,
   chat on the right), OS-style bottom bar (iOS/Android/desktop).
 - `test_harness` — demo/identity CLI.
-- `src-tauri/` — desktop/mobile shell scaffold (installers via CI).
+- `common` / `applogic` — shared protocol types / client logic.
 
 ## Features
 Short invite codes (`nocturne-XXXX-XXXX`), profile + avatar, recovery key

@@ -1,0 +1,133 @@
+//! Chats home: search + conversation list.
+
+use crate::components::EditField;
+use crate::context::Ui;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use nocturne_applogic::state::*;
+use nocturne_coreclient::Identity;
+
+#[component]
+pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
+    let Ui {
+        contacts,
+        set_contacts,
+        set_active,
+        status,
+        avatar: _,
+        tab,
+        set_show_new,
+        in_chat,
+        set_in_chat,
+        search,
+        set_search,
+        row_touch,
+        set_row_touch,
+        identity_secret,
+        ..
+    } = ui;
+    view! {
+            <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
+                <div class="topbar" style="gap:10px">
+                    <div class="search-wrap">
+                        <EditField value=search set_value=set_search placeholder="Search chats" autocap="none" />
+                        {move || (!search.get().is_empty()).then(|| view! {
+                            <button class="search-clear" aria-label="Clear search" on:click=move |_| set_search.set(String::new())>"✕"</button>
+                        })}
+                    </div>
+                    <button class="newchat" aria-label="New chat" on:click=move |_| set_show_new.set(true)>"＋"</button>
+                </div>
+                {move || status.get().contains("reconnecting").then(|| view! {
+                    <div class="conn-banner">"● Reconnecting to relay… messages will arrive when it wakes"</div>
+                })}
+                <div class="chatlist">
+                    {move || {
+                        let query = search.get().to_lowercase();
+                        let list: Vec<(usize, Contact)> = contacts.get().into_iter().enumerate()
+                            .filter(|(_, c)| query.is_empty()
+                                || c.bundle.display_name.to_lowercase().contains(&query)
+                                || c.group_name.as_deref().unwrap_or_default().to_lowercase().contains(&query))
+                            .collect();
+                        if list.is_empty() && !query.is_empty() {
+                            view! { <div class="empty"><div style="font-size:52px">"🔍"</div>
+                                <p>"No chats match your search."</p>
+                                <button class="ghost" on:click=move |_| set_search.set(String::new())>"Clear search"</button>
+                            </div> }.into_any()
+                        } else if list.is_empty() {
+                            view! { <div class="empty"><div style="font-size:52px">"🌙"</div>
+                                <p>"No chats yet."</p>
+                                <button on:click=move |_| set_show_new.set(true)>"＋ Start a chat"</button>
+                            </div> }.into_any()
+                        } else {
+                            list.iter().map(|(i, contact)| { let i = *i;
+                                let name = if contact.note_to_self { "Note to self".to_string() }
+                                    else if let Some(g) = &contact.group_name { format!("👥 {g}") }
+                                    else if !contact.name_override.is_empty() { contact.name_override.clone() } else { contact.bundle.display_name.clone() };
+                                let last = contact.messages.last().map(|m| preview_text(&m.text)).unwrap_or_else(|| "No messages yet".into());
+                                let _icon = if contact.note_to_self { "📝".to_string() }
+                                    else if contact.group_name.is_some() { "👥".to_string() }
+                                    else { name.chars().next().unwrap_or('?').to_string() };
+                                let unread = contact.unread;
+                                let last_ts = contact.messages.last().map(|m| fmt_time(m.ts)).unwrap_or_default();
+                                let contact_avatar = if contact.avatar.starts_with("data:") { contact.avatar.clone() }
+                                    else if contact.note_to_self { default_avatar(&format!("self-{}", contact.bundle.identity_id)) }
+                                    else if let Some(g) = &contact.group_name { default_avatar(&format!("group-{g}")) }
+                                    else { default_avatar(&contact.bundle.identity_id) };
+                                view! {
+                                    <div class="contact"
+                                        on:pointerdown=move |ev| set_row_touch.set((ev.client_x() as f64, ev.client_y() as f64))
+                                        on:pointercancel=move |_| set_row_touch.set((-9999.0, -9999.0))
+                                        on:pointerup={
+                                        let secret_json = identity_secret.clone();
+                                        move |ev| {
+                                        let (sx, sy) = row_touch.get_untracked();
+                                        if (ev.client_x() as f64 - sx).abs() > 12.0 || (ev.client_y() as f64 - sy).abs() > 12.0 {
+                                            return;
+                                        }
+                                        set_active.set(i);
+                                        set_in_chat.set(true);
+                                        let mut seen_ids: Vec<(String, f64)> = vec![];
+                                        let mut bundle = None;
+                                        set_contacts.update(|list| {
+                                            if let Some(c) = list.get_mut(i) {
+                                                c.unread = 0;
+                                                bundle = Some(c.bundle.clone());
+                                                for m in c.messages.iter_mut() {
+                                                    if !m.mine && !m.id.is_empty() && m.seen == 0.0 {
+                                                        // First view starts the
+                                                        // disappearing clock.
+                                                        let expire_at = stamp_seen(m, now_ms());
+                                                        seen_ids.push((m.id.clone(), expire_at));
+                                                    }
+                                                }
+                                            }
+                                            save_contacts(list);
+                                        });
+                                        if let Some(bundle) = bundle {
+                                            if !seen_ids.is_empty() {
+                                                let secret_json = secret_json.clone();
+                                                spawn_local(async move {
+                                                    if let Ok(id) = Identity::import_secret(&secret_json) {
+                                                        for (mid, expire_at) in seen_ids {
+                                                            let payload = serde_json::json!({"receipt": {"mid": mid, "kind": "seen", "expire_at": expire_at}}).to_string();
+                                                            send_one(&id, &bundle, &payload).await;
+                                                        }
+                                                    }
+                                                });
+                                            }
+                                        }
+                                    }}>
+                                        <div class="avatar"><img src=contact_avatar.clone() alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%"/></div>
+                                        <div style="min-width:0;flex:1"><b>{name}</b><div class="sub">{last}</div></div>
+                                        <div class="row-meta"><span class="row-time">{last_ts}</span>
+                                        {(unread > 0).then(|| view! { <span class="badge">{unread}</span> })}</div>
+                                    </div>
+                                }
+                            }).collect_view().into_any()
+                        }
+                    }}
+                </div>
+            </section>
+
+    }
+}
