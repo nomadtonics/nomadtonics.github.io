@@ -47,7 +47,6 @@ function pinSoon(){
 }
 window.__nocturnePinSoon=pinSoon;
 window.__nocturnePinForce=function(){pinBottom=true;pinSoon();};
-window.__nocturneClearKb=function(){}; // legacy hook, no-op in v35
 try{
   var mo=new MutationObserver(function(muts){
     for(var i=0;i<muts.length;i++){
@@ -162,7 +161,7 @@ function rect(sel){
 }
 function debugText(){
   var vv=window.visualViewport,lines=[];
-  lines.push('NOCTURNE DEBUG build v50 (tap to close)');
+  lines.push('NOCTURNE DEBUG build v51 (tap to close)');
   lines.push('standalone='+document.documentElement.classList.contains('is-standalone'));
   lines.push('inner='+window.innerWidth+'x'+window.innerHeight+' dpr='+window.devicePixelRatio);
   lines.push('docClient='+document.documentElement.clientWidth+'x'+document.documentElement.clientHeight);

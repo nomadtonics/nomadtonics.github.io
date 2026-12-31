@@ -52,7 +52,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     if (0.0..40.0).contains(&start) && (ev.client_x() as f64) - start > 80.0 && dy < 60.0 { set_profile_page.set("main".into()); }
                 }>
                 <div class="profile-head" class:hidden=move || profile_page.get() != "main">
-                    <h2 class="profile-title">"Profile and settings"</h2>
+                    <h2 class="profile-title">"Settings"</h2>
                     <label class="profile-photo" title="View photo" on:click=move |_| view_avatar()>
                         {{
                             let my_id_av = my_id.clone();
@@ -67,12 +67,14 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     <div class="mono">{my_id.clone()}</div>
                 </div>
 
-                {[vec![("🎟️","Invite","Generate a fresh one-time code","invite"),
-                      ("👤","Profile","Name and photo","profile"),
-                      ("🔑","Recovery words","Your 24 words","recovery")],
-                  vec![("🔒","Privacy & security","Encryption, blocked chats","privacy"),
-                      ("🔔","Notifications & appearance","Alerts and theme","settings"),
-                      ("ℹ️","About & help","Version and guidance","about")]].into_iter().map(|group| {
+                {[vec![("👤","Profile","","profile"),
+                      ("🔑","Account","Recovery words","recovery"),
+                      ("🎨","Appearance","Theme","appearance"),
+                      ("💬","Chats","Invite and new chats","invite")],
+                  vec![("🔔","Notifications","Alerts","notifications"),
+                      ("🔒","Privacy","Encryption, disappearing messages","privacy"),
+                      ("🎟️","Invite friends","Fresh one-time codes","invite"),
+                      ("ℹ️","Help","About Nocturne","about")]].into_iter().map(|group| {
                     view! {
                     <div class="card options" class:hidden=move || profile_page.get() != "main">
                     {group.into_iter().map(|(icon,title,sub,page)| {
@@ -89,9 +91,9 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="topbar settings-topbar" class:hidden=move || profile_page.get() == "main">
                     <button class="ghost back" on:click=move |_| set_profile_page.set("main".into())>"‹"</button>
                     <b>{move || match profile_page.get().as_str() {
-                        "invite" => "Invite", "profile" => "Profile", "recovery" => "Recovery words",
-                        "privacy" => "Privacy & security", "settings" => "Notifications & appearance",
-                        _ => "About & help",
+                        "invite" => "Invite friends", "profile" => "Profile", "recovery" => "Account",
+                        "privacy" => "Privacy", "notifications" => "Notifications", "appearance" => "Appearance",
+                        _ => "Help",
                     }}</b><span></span>
                 </div>
                 <div class="settings-page" class:hidden=move || profile_page.get() != "invite">
@@ -258,17 +260,17 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                     </div>
                     <p class="sub">{move || notice.get()}</p>
                 </div>
-                <div class="settings-page" class:hidden=move || profile_page.get() != "settings">
-                    <div class="group-label">"Appearance"</div>
-                    <div class="card options">
+                <div class="settings-page" class:hidden=move || profile_page.get() != "notifications" && profile_page.get() != "appearance">
+                    <div class="group-label" class:hidden=move || profile_page.get() != "appearance">"Theme"</div>
+                    <div class="card options" class:hidden=move || profile_page.get() != "appearance">
                         <button class="option-row" on:click=move |_| {
                             let next = if theme.get_untracked() == "dark" { "light" } else { "dark" };
                             set("nocturne.rust.theme", next);
                             set_theme.set(next.into());
                         }><span class="option-icon">{move || if theme.get() == "dark" { "☀️" } else { "🌙" }}</span><span class="row-label">"Theme"</span><span class="row-value">{move || if theme.get() == "dark" { "Dark" } else { "Light" }}</span><span class="chev">"›"</span></button>
                     </div>
-                    <div class="group-label">"App"</div>
-                    <div class="card options">
+                    <div class="group-label" class:hidden=move || profile_page.get() != "notifications">"Notifications"</div>
+                    <div class="card options" class:hidden=move || profile_page.get() != "notifications">
                         <button class="option-row install-row" on:click=move |_| {
                             let _ = js_sys::eval("window.__nocturneInstall&&window.__nocturneInstall()");
                             set_notice.set("If no install prompt appeared: browser menu → Install app / Add to Home Screen.".into());
@@ -286,7 +288,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v50 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v51 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">

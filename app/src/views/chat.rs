@@ -94,6 +94,10 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                             }}</span>
                         </span>
                     </button>
+                    <span style="flex:1"></span>
+                    <button class="glass-btn head-search" aria-label="Search in chat" on:click=move |_| set_show_chat_search.set(true)>
+                        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                    </button>
                 </div>
                 {move || contacts.get().is_empty().then(|| view! {
                         <div class="empty"><div style="font-size:64px">"🌙"</div>

@@ -14,7 +14,8 @@ pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
         set_contacts,
         set_active,
         status,
-        avatar: _,
+        avatar,
+        set_tab,
         tab,
         set_show_new,
         in_chat,
@@ -28,15 +29,24 @@ pub(crate) fn ChatList(ui: Ui) -> impl IntoView {
     } = ui;
     view! {
             <section class="screen chats-screen" class:hidden=move || tab.get() != "chats" || in_chat.get()>
-                <div class="brand-head"><h1 class="brand-gold">"Nocturne"</h1></div>
-                <div class="topbar" style="gap:10px">
+                <div class="signal-head">
+                    <button class="head-avatar" aria-label="Settings" on:click=move |_| set_tab.set("profile".into())>
+                        {move || { let a = avatar.get(); let src = if a.starts_with("data:") { a } else { default_avatar("") };
+                            view! { <img src=src alt="" /> } }}
+                    </button>
+                    <h1 class="brand-gold">"Nocturne"</h1>
+                    <span style="flex:1"></span>
+                    <button class="head-icon" aria-label="New chat" on:click=move |_| set_show_new.set(true)>
+                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                    </button>
+                </div>
+                <div class="search-row">
                     <div class="search-wrap">
-                        <EditField value=search set_value=set_search placeholder="Search chats" autocap="none" />
+                        <EditField value=search set_value=set_search placeholder="Search" autocap="none" />
                         {move || (!search.get().is_empty()).then(|| view! {
                             <button class="search-clear" aria-label="Clear search" on:click=move |_| set_search.set(String::new())>"✕"</button>
                         })}
                     </div>
-                    <button class="newchat" aria-label="New chat" on:click=move |_| set_show_new.set(true)>"＋"</button>
                 </div>
                 {move || status.get().contains("reconnecting").then(|| view! {
                     <div class="conn-banner">"● Reconnecting to relay… messages will arrive when it wakes"</div>
