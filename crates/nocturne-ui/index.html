@@ -60,15 +60,15 @@ try{
 document.addEventListener('load',function(e){
   if(e.target&&e.target.closest&&e.target.closest('#msgs'))pinSoon();
 },true);
-// v39 keyboard handling — Popeye's reminder: the v31 formula
-// was confirmed "bottom looks good", so reuse it on the clean
-// layout. kb = layoutBottom - (vv.offsetTop + vv.height),
-// counted ONCE (pan + shrink together), clamped >= 0, no
-// prediction. .app is fixed inset-0 full height with
-// padding-bottom: var(--kb): flex column shrinks #msgs, header
-// stays at top, composer sits directly above the accessory
-// pill. Updated on vv resize AND scroll, rAF-coalesced;
-// cleared on blur.
+// v40 keyboard handling. iOS pans the visual viewport up by
+// vv.offsetTop when the keyboard opens, which drags fixed
+// chrome (header) off the top. Split the v31 count-once total
+// into its two parts: --vv-top = offsetTop (app top
+// compensation, header sticks at screen top) and
+// --kb = innerHeight - vv.height (shrink; screen padding-bottom
+// so composer sits above the accessory pill, painted with the
+// chat wallpaper). No prediction, no transform. Updated on vv
+// resize AND scroll, rAF-coalesced; cleared on blur.
 var vvSettle=0,vvRaf=0;
 function applyVv(){
   if(vvRaf)return;
@@ -76,8 +76,11 @@ function applyVv(){
     vvRaf=0;
     var vv=window.visualViewport;
     if(!vv)return;
-    var kb=Math.max(0,window.innerHeight-(vv.offsetTop+vv.height));
+    var zoomed=vv.scale&&vv.scale>1.01;
+    var kb=zoomed?0:Math.max(0,window.innerHeight-vv.height);
+    var top=zoomed?0:Math.min(Math.max(0,vv.offsetTop),kb); // pan only counts with keyboard shrink; else app pushed down with black above
     document.documentElement.style.setProperty('--kb',kb+'px');
+    document.documentElement.style.setProperty('--vv-top',top+'px');
     clearTimeout(vvSettle);
     vvSettle=setTimeout(function(){
       var ae=document.activeElement;
@@ -95,6 +98,7 @@ document.addEventListener('focusout',function(){
     var ae=document.activeElement;
     if(!ae||!ae.closest||!ae.closest('[contenteditable="true"]')){
       document.documentElement.style.setProperty('--kb','0px');
+      document.documentElement.style.setProperty('--vv-top','0px');
     }
   },50);
 },true);
@@ -118,7 +122,7 @@ function rect(sel){
 }
 function debugText(){
   var vv=window.visualViewport,lines=[];
-  lines.push('NOCTURNE DEBUG build v39 (tap to close)');
+  lines.push('NOCTURNE DEBUG build v40 (tap to close)');
   lines.push('standalone='+document.documentElement.classList.contains('is-standalone'));
   lines.push('inner='+window.innerWidth+'x'+window.innerHeight+' dpr='+window.devicePixelRatio);
   lines.push('docClient='+document.documentElement.clientWidth+'x'+document.documentElement.clientHeight);
@@ -128,7 +132,7 @@ function debugText(){
   lines.push('scrollY='+Math.round(window.scrollY||0));
   var ae=document.activeElement;
   lines.push('focus='+(ae?(ae.id||ae.className||ae.tagName):'none'));
-  try{var cs2=getComputedStyle(document.documentElement);lines.push('--kb='+cs2.getPropertyValue('--kb'));}catch(_){}
+  try{var cs2=getComputedStyle(document.documentElement);lines.push('--kb='+cs2.getPropertyValue('--kb')+' --vv-top='+cs2.getPropertyValue('--vv-top'));}catch(_){}
   lines.push(rect('.app'));
   lines.push(rect('.chat-topbar'));
   lines.push(rect('#composer'));
@@ -218,7 +222,7 @@ document.addEventListener('error',function(e){
   }catch(_){}
 })();
 window.__nocturneToast=function(msg){try{var d=document.createElement('div');d.className='notice-toast';d.textContent=msg;document.body.appendChild(d);setTimeout(function(){d.remove();},4000);}catch(_){}};
-document.addEventListener('keydown',function(e){if(e.key==='Escape'){var b=document.querySelector('.msg-menu-backdrop')||document.querySelector('.sheet-backdrop');if(b)b.click();}});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){var b=document.querySelector('.msg-menu-backdrop')||document.querySelector('.options-back-btn')||document.querySelector('.sheet-backdrop');if(b)b.click();}});
 window.__nocturnePrompt=null;
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__nocturnePrompt=e;});
 window.__nocturneInstall=function(){if(window.__nocturnePrompt){window.__nocturnePrompt.prompt();window.__nocturnePrompt=null;}};

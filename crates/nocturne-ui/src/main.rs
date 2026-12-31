@@ -848,7 +848,7 @@ fn App() -> impl IntoView {
             </section>
 
             // ---------- Chat ----------
-            <section class="screen chat-screen" class:hidden=move || !in_chat.get()
+            <section class="screen chat-screen" class:hidden=move || !in_chat.get() || show_options.get()
                 style=move || contacts.get().get(active.get()).map(|c| wallpaper_style(&c.wallpaper)).unwrap_or_default()
                 on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_touch_y.set(ev.client_y() as f64); }
                 on:pointercancel=move |_| set_touch_x.set(-9999.0)
@@ -1976,7 +1976,7 @@ fn App() -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v39 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v40 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">
@@ -2176,9 +2176,15 @@ fn App() -> impl IntoView {
             {move || show_options.get().then(|| {
                 let contact = contacts.get_untracked().get(active.get_untracked()).cloned();
                 view! {
-                    <div class="sheet-backdrop" on:click=move |_| set_show_options.set(false)>
-                        <div class="sheet" on:click=move |ev| ev.stop_propagation()>
-                            <div style="display:flex;align-items:center"><h3>"Chat options"</h3><button class="ghost" style="margin-left:auto;border:0;font-size:20px" on:click=move |_| set_show_options.set(false)>"✕"</button></div>
+                    <section class="screen scroll options-screen"
+                        on:pointerdown=move |ev| { set_touch_x.set(ev.client_x() as f64); set_touch_y.set(ev.client_y() as f64); }
+                        on:pointercancel=move |_| set_touch_x.set(-9999.0)
+                        on:pointerup=move |ev| {
+                            let start = touch_x.get_untracked();
+                            let dy = (ev.client_y() as f64 - touch_y.get_untracked()).abs();
+                            if start >= 0.0 && start < 80.0 && (ev.client_x() as f64) - start > 70.0 && dy < 70.0 { set_show_options.set(false); }
+                        }>
+                            <div class="topbar settings-topbar"><button class="ghost back options-back-btn" aria-label="Back to chat" on:click=move |_| set_show_options.set(false)>"‹"</button><b>"Chat options"</b></div>
                             {contact.clone().filter(|c| !c.note_to_self && c.group_name.is_none()).map(|c| {
                                 let sn = safety_number(&my_id, &c.bundle.identity_id);
                                 let verified = c.verified;
@@ -2278,8 +2284,7 @@ fn App() -> impl IntoView {
                                 set_show_options.set(false);
                                 set_in_chat.set(false);
                             }><span class="row-label">"Delete chat"</span></button></div>
-                        </div>
-                    </div>
+                    </section>
                 }
             })}
 
