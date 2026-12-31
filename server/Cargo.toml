@@ -1,0 +1,10 @@
+[package]
+name = "nocturne-relay"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Nocturne relay server binary (Axum; logic in nocturne-backend)"
+
+[dependencies]
+nocturne-backend = { path = "../backend" }
+tokio = { version = "1", features = ["full"] }

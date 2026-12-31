@@ -1,6 +1,6 @@
 import base64, pathlib, re
 root=pathlib.Path.home()/"workspace/nocturne"
-app=root/"app"
+app=root/"dist"
 js=next(app.glob("nocturne-ui-*.js")); wasm=next(app.glob("nocturne-ui-*_bg.wasm")); css=next(app.glob("style-*.css"))
 print("assets",js.name,wasm.name,css.name)
 # rust-index.html from trunk index: /rust/ prefix, strip integrity
@@ -10,7 +10,7 @@ for f in (js,wasm,css):
     html=html.replace(f"/{f.name}",f"/rust/{f.name}")
 (root/"rust-index.html").write_text(html)
 # relay constants
-p=root/"crates/nocturne-relay/src/main.rs"; s=p.read_text()
+p=root/"backend/src/assets.rs"; s=p.read_text()
 def b64(f): return base64.b64encode(f.read_bytes()).decode()
 jh=js.name.removeprefix("nocturne-ui-").removesuffix(".js")
 ch=css.name.removeprefix("style-").removesuffix(".css")

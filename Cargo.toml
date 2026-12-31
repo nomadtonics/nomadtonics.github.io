@@ -1,10 +1,13 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/nocturne-core",
-    "crates/nocturne-relay",
-    "crates/nocturne-cli",
-    "crates/nocturne-ui",
+    "common",
+    "coreclient",
+    "applogic",
+    "backend",
+    "server",
+    "app",
+    "test_harness",
 ]
 
 [workspace.package]
