@@ -1739,7 +1739,6 @@ fn App() -> impl IntoView {
                             view! { <img src=src alt="Profile photo" /> }.into_any()
                             }
                         }}
-                        <span class="photo-badge" title="Edit photo">"✎"</span>
                     </label>
                     <h2 style="margin:12px 0 2px">{move || my_name.get()}</h2>
                     <div class="mono">{my_id.clone()}</div>
@@ -1977,7 +1976,7 @@ fn App() -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v37 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v38 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">

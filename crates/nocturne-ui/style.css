@@ -40,7 +40,7 @@ p{margin:.4em 0}
   gap:8px;text-align:center;color:var(--muted);padding:24px}
 
 /* ---------- app frame ---------- */
-.app{height:var(--app-h,100dvh);display:flex;flex-direction:column;background:var(--bg);color:var(--text);
+.app{position:relative;height:var(--app-h,100dvh);display:flex;flex-direction:column;background:var(--bg);color:var(--text);
   --bg:#000;--panel:#1c1c1e;--panel2:#2c2c2e;--text:#f5f5f7;--muted:#9a9aa3;
   --line:rgba(255,255,255,.10);--glass:rgba(38,40,54,.92);
   --glass-border:rgba(255,255,255,.16);
@@ -53,7 +53,7 @@ p{margin:.4em 0}
 @media (min-width:900px){.app{max-width:1100px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}}
 .screen{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .screen.scroll{overflow-y:auto;overscroll-behavior:contain;
-  padding:calc(10px + var(--safe-top)) 14px 24px}
+  padding:calc(10px + var(--safe-top)) 14px calc(104px + var(--safe-bottom))}
 
 /* ---------- shared chrome ---------- */
 .topbar{flex:none;display:flex;align-items:center;gap:10px;
@@ -85,7 +85,7 @@ p{margin:.4em 0}
 .theme-light .notice-toast{background:rgba(255,255,255,.97);color:#171a2e}
 
 /* ---------- chat list ---------- */
-.chatlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 8px 16px}
+.chatlist{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:4px 8px calc(104px + var(--safe-bottom))}
 .contact{display:flex;align-items:center;gap:12px;padding:10px 8px;border-radius:16px;
   cursor:pointer;touch-action:manipulation;position:relative}
 .contact:active{background:var(--panel2)}
@@ -98,7 +98,7 @@ p{margin:.4em 0}
   color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
 
 /* ---------- tab bar (in flow) ---------- */
-.tabbar{flex:none;display:flex;gap:4px;margin:6px auto calc(8px + var(--safe-bottom)*.4);
+.tabbar{position:absolute;left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:4px;margin:0;bottom:calc(8px + var(--safe-bottom)*.4);
   width:min(272px,calc(100vw - 48px));padding:5px;border-radius:999px;
   background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
 .tab{flex:1;border:0;background:transparent;box-shadow:none;border-radius:999px;
@@ -337,9 +337,6 @@ html.is-standalone .install-row{display:none!important}
 .profile-head{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0 18px;text-align:center}
 .profile-photo{position:relative;width:104px;height:104px;border-radius:50%;overflow:hidden}
 .profile-photo img{width:100%;height:100%;object-fit:cover;display:block}
-.photo-badge{position:absolute;right:2px;bottom:2px;width:34px;height:34px;border-radius:50%;
-  background:var(--accent);color:#fff;display:grid;place-items:center;font-size:16px;
-  border:2px solid var(--bg)}
 .profile-title{font-size:24px;font-weight:700}
 .card,.options{background:var(--panel);border:1px solid var(--line);border-radius:20px;
   padding:6px 14px;margin:0 0 14px}
