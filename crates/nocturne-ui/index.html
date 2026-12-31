@@ -60,27 +60,44 @@ try{
 document.addEventListener('load',function(e){
   if(e.target&&e.target.closest&&e.target.closest('#msgs'))pinSoon();
 },true);
-// v36 minimal keyboard handling: .app height = visualViewport
-// height via ONE var, updated on vv resize only. No offsetTop,
-// no transform, no prediction, no pin cascade. body is
-// position:fixed (CSS) so iOS cannot pan the page; the in-flow
-// composer at the bottom of the vv-height app sits directly
-// above the accessory pill. Blur restores vv height -> full.
-var vvSettle=0;
+// v39 keyboard handling — Popeye's reminder: the v31 formula
+// was confirmed "bottom looks good", so reuse it on the clean
+// layout. kb = layoutBottom - (vv.offsetTop + vv.height),
+// counted ONCE (pan + shrink together), clamped >= 0, no
+// prediction. .app is fixed inset-0 full height with
+// padding-bottom: var(--kb): flex column shrinks #msgs, header
+// stays at top, composer sits directly above the accessory
+// pill. Updated on vv resize AND scroll, rAF-coalesced;
+// cleared on blur.
+var vvSettle=0,vvRaf=0;
 function applyVv(){
-  var vv=window.visualViewport;
-  if(!vv)return;
-  document.documentElement.style.setProperty('--app-h',vv.height+'px');
-  clearTimeout(vvSettle);
-  vvSettle=setTimeout(function(){
-    var ae=document.activeElement;
-    if(ae&&ae.closest&&ae.closest('#composer'))pinSoon();
-  },250);
+  if(vvRaf)return;
+  vvRaf=requestAnimationFrame(function(){
+    vvRaf=0;
+    var vv=window.visualViewport;
+    if(!vv)return;
+    var kb=Math.max(0,window.innerHeight-(vv.offsetTop+vv.height));
+    document.documentElement.style.setProperty('--kb',kb+'px');
+    clearTimeout(vvSettle);
+    vvSettle=setTimeout(function(){
+      var ae=document.activeElement;
+      if(ae&&ae.closest&&ae.closest('#composer'))pinSoon();
+    },250);
+  });
 }
 if(window.visualViewport){
   window.visualViewport.addEventListener('resize',applyVv);
+  window.visualViewport.addEventListener('scroll',applyVv);
   applyVv();
 }
+document.addEventListener('focusout',function(){
+  setTimeout(function(){
+    var ae=document.activeElement;
+    if(!ae||!ae.closest||!ae.closest('[contenteditable="true"]')){
+      document.documentElement.style.setProperty('--kb','0px');
+    }
+  },50);
+},true);
 // Voice hold: kill iOS magnifier/callout/selection on the
 // non-editable controls only (v26: never inside an editable).
 function inEditable(e){return e.target&&e.target.closest&&e.target.closest('.composer-edit,.edit-field,[contenteditable="true"]');}
@@ -101,7 +118,7 @@ function rect(sel){
 }
 function debugText(){
   var vv=window.visualViewport,lines=[];
-  lines.push('NOCTURNE DEBUG build v38 (tap to close)');
+  lines.push('NOCTURNE DEBUG build v39 (tap to close)');
   lines.push('standalone='+document.documentElement.classList.contains('is-standalone'));
   lines.push('inner='+window.innerWidth+'x'+window.innerHeight+' dpr='+window.devicePixelRatio);
   lines.push('docClient='+document.documentElement.clientWidth+'x'+document.documentElement.clientHeight);
@@ -111,6 +128,8 @@ function debugText(){
   lines.push('scrollY='+Math.round(window.scrollY||0));
   var ae=document.activeElement;
   lines.push('focus='+(ae?(ae.id||ae.className||ae.tagName):'none'));
+  try{var cs2=getComputedStyle(document.documentElement);lines.push('--kb='+cs2.getPropertyValue('--kb'));}catch(_){}
+  lines.push(rect('.app'));
   lines.push(rect('.chat-topbar'));
   lines.push(rect('#composer'));
   lines.push(rect('#msgs'));
