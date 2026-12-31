@@ -76,7 +76,9 @@ document.addEventListener('load',function(e){
 // it on close (no held inset = no black void). When shrink
 // returns to ~0 after being open while still focused, blur:
 // accessory pill gone when closed, never overlaps composer.
-var vvSettle=0,vvRaf=0,kbWasOpen=false,baseH=0;
+var vvSettle=0,vvRaf=0,kbWasOpen=false,baseH=0,peakShrink=0,prevShrink=0,kbPoll=0;
+function resetKb(){kbWasOpen=false;peakShrink=0;prevShrink=0;clearInterval(kbPoll);kbPoll=0;var d=document.documentElement.style;d.setProperty('--kb','0px');d.setProperty('--vv-top','0px');if(window.scrollY)window.scrollTo(0,0);}
+function dismissKb(){var a=document.activeElement;if(a&&a.blur)a.blur();resetKb();}
 function editableFocused(){
   var a=document.activeElement;
   return !!(a&&(a.isContentEditable||a.tagName==='INPUT'||a.tagName==='TEXTAREA'));
@@ -94,15 +96,17 @@ function applyVv(){
     baseH=Math.max(baseH,Math.round(vv.offsetTop+vv.height));
     if(!baseH)baseH=window.innerHeight;
     var shrink=zoomed?0:Math.max(0,Math.round(baseH-vv.height));
-    var open=shrink>40;
-    if(open)kbWasOpen=true;
-    else if(kbWasOpen&&editableFocused()){
-      // Keyboard dismissed while focused: blur so the iOS
-      // accessory pill leaves with it instead of lingering.
-      kbWasOpen=false;
-      var a=document.activeElement;if(a&&a.blur)a.blur();
-    }
-    if(!editableFocused())kbWasOpen=false;
+    // v44 close path: accessory-only remainder keeps shrink>40
+    // after dismiss, so v43 blur never fired (pill lingered over
+    // black void). Detect FALLING shrink from a real keyboard
+    // peak, or shrink collapsing under accessory height.
+    if(editableFocused()&&shrink>200){kbWasOpen=true;peakShrink=Math.max(peakShrink,shrink);}
+    var falling=kbWasOpen&&peakShrink>200&&shrink<peakShrink-70&&shrink<240&&shrink<=prevShrink+2;
+    var collapsed=kbWasOpen&&shrink<170;
+    if((falling||collapsed)&&editableFocused()){dismissKb();return;}
+    prevShrink=shrink;
+    var open=shrink>40&&editableFocused();
+    if(!editableFocused()){resetKb();}
     var eff=open?shrink:0;
     var top=open?Math.max(0,Math.round(vv.offsetTop)):0;
     document.documentElement.style.setProperty('--kb',eff+'px');
@@ -121,6 +125,15 @@ if(window.visualViewport){
   window.addEventListener('orientationchange',function(){baseH=0;setTimeout(applyVv,300);});
   applyVv();
 }
+document.addEventListener('focusin',function(){clearInterval(kbPoll);kbPoll=setInterval(applyVv,120);applyVv();},true);
+var touchY0=null;
+document.addEventListener('touchstart',function(e){touchY0=e.touches[0].clientY;},{passive:true});
+document.addEventListener('touchmove',function(e){
+  if(touchY0===null||!kbWasOpen||!editableFocused())return;
+  var dy=e.touches[0].clientY-touchY0;
+  var t=e.target;
+  if(dy>70&&t&&t.closest&&t.closest('#msgs')){touchY0=null;dismissKb();}
+},{passive:true});
 document.addEventListener('focusout',function(){
   setTimeout(function(){
     var ae=document.activeElement;
@@ -151,7 +164,7 @@ function rect(sel){
 }
 function debugText(){
   var vv=window.visualViewport,lines=[];
-  lines.push('NOCTURNE DEBUG build v43 (tap to close)');
+  lines.push('NOCTURNE DEBUG build v44 (tap to close)');
   lines.push('standalone='+document.documentElement.classList.contains('is-standalone'));
   lines.push('inner='+window.innerWidth+'x'+window.innerHeight+' dpr='+window.devicePixelRatio);
   lines.push('docClient='+document.documentElement.clientWidth+'x'+document.documentElement.clientHeight);
