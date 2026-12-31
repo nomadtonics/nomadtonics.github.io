@@ -273,7 +273,18 @@ fn spawn_database_writer(url: String) {
             let json = rx.borrow_and_update().clone();
             let Some(json) = json else { continue };
             let mut written = false;
-            for attempt in 0..2 {
+            // Retry with backoff: during a deploy the database
+            // connection can close and an immediate reconnect can
+            // fail transiently; without retries the snapshot (and
+            // the health flag) would stay unsaved until the next
+            // unrelated state change.
+            for attempt in 0..8 {
+                if attempt > 0 {
+                    tokio::time::sleep(std::time::Duration::from_secs(
+                        (1u64 << attempt.min(4)).min(15),
+                    ))
+                    .await;
+                }
                 if client.is_none() {
                     match connect_database(&url).await {
                         Ok(c) => {
