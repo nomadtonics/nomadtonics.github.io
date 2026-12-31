@@ -1,15 +1,11 @@
 //! Relay endpoints, data model, on-device storage, media
 //! sanitising, push tokens, history backup/restore.
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use futures_util::StreamExt;
 use gloo_net::http::Request;
-use gloo_net::websocket::{futures::WebSocket, Message};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nocturne_core::{
-    decrypt_with_prekey_authenticated, disappearing_expired, encrypt_to_prekey, seen_expire_at, safety_number, Envelope, Identity, PrekeyPublic,
-    PrekeySecret, PublicBundle,
+    disappearing_expired, encrypt_to_prekey, seen_expire_at, Identity, PrekeyPublic, PublicBundle,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -22,9 +18,7 @@ pub(crate) const RELAY: &str = "https://nocturne-hv4p.onrender.com";
 /// (production Render or a local relay for testing), otherwise the
 /// production relay (e.g. the GitHub Pages mirror).
 pub(crate) fn relay() -> String {
-    if let Some(origin) = web_sys::window()
-        .and_then(|w| w.location().origin().ok())
-    {
+    if let Some(origin) = web_sys::window().and_then(|w| w.location().origin().ok()) {
         if origin.contains("onrender.com")
             || origin.contains("127.0.0.1")
             || origin.contains("localhost")
@@ -35,12 +29,57 @@ pub(crate) fn relay() -> String {
     RELAY.to_string()
 }
 
-pub(crate) fn relay_ws(recipient_id: &str) -> String {
+/// Signed WebSocket URL: browsers cannot set WS headers, so the
+/// same Ed25519 request signature travels as short-lived query
+/// parameters (relay enforces a 5-minute window).
+pub(crate) fn relay_ws(identity: &Identity) -> String {
     let base = relay();
     let ws_base = base
         .replacen("https://", "wss://", 1)
         .replacen("http://", "ws://", 1);
-    format!("{ws_base}/v1/ws/{recipient_id}")
+    let id = identity.id();
+    let ts = (now_ms() / 1000.0) as u64;
+    let path = format!("/v1/ws/{id}");
+    let sig = identity.sign_relay_request("GET", &path, ts, &[]);
+    format!("{ws_base}{path}?ts={ts}&sig={sig}")
+}
+
+/// POST JSON with an Ed25519 request signature (method+path+
+/// timestamp+body hash) so the relay can verify ownership.
+pub(crate) async fn signed_post(
+    identity: &Identity,
+    path: &str,
+    body: &serde_json::Value,
+) -> Option<gloo_net::http::Response> {
+    let raw = serde_json::to_string(body).ok()?;
+    let ts = (now_ms() / 1000.0) as u64;
+    let sig = identity.sign_relay_request("POST", path, ts, raw.as_bytes());
+    Request::post(&format!("{}{}", relay(), path))
+        .header("content-type", "application/json")
+        .header("x-nocturne-identity", &identity.id())
+        .header("x-nocturne-timestamp", &ts.to_string())
+        .header("x-nocturne-signature", &sig)
+        .body(wasm_bindgen::JsValue::from_str(&raw))
+        .ok()?
+        .send()
+        .await
+        .ok()
+}
+
+/// GET with an Ed25519 request signature (empty body).
+pub(crate) async fn signed_get(
+    identity: &Identity,
+    path: &str,
+) -> Option<gloo_net::http::Response> {
+    let ts = (now_ms() / 1000.0) as u64;
+    let sig = identity.sign_relay_request("GET", path, ts, &[]);
+    Request::get(&format!("{}{}", relay(), path))
+        .header("x-nocturne-identity", &identity.id())
+        .header("x-nocturne-timestamp", &ts.to_string())
+        .header("x-nocturne-signature", &sig)
+        .send()
+        .await
+        .ok()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -80,19 +119,34 @@ pub(crate) struct ChatMsg {
 }
 
 pub(crate) fn new_msg_id() -> String {
-    format!("{}-{}", now_ms() as u64, (js_sys::Math::random() * 1e9) as u64)
+    format!(
+        "{}-{}",
+        now_ms() as u64,
+        (js_sys::Math::random() * 1e9) as u64
+    )
 }
 pub(crate) fn fmt_full(ts: f64) -> String {
-    if ts <= 0.0 { return "—".into(); }
+    if ts <= 0.0 {
+        return "—".into();
+    }
     let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ts));
-    format!("{}-{:02}-{:02} {:02}:{:02}", d.get_full_year(), d.get_month() + 1, d.get_date(), d.get_hours(), d.get_minutes())
+    format!(
+        "{}-{:02}-{:02} {:02}:{:02}",
+        d.get_full_year(),
+        d.get_month() + 1,
+        d.get_date(),
+        d.get_hours(),
+        d.get_minutes()
+    )
 }
 
 pub(crate) fn now_ms() -> f64 {
     js_sys::Date::now()
 }
 pub(crate) fn fmt_time(ts: f64) -> String {
-    if ts <= 0.0 { return String::new(); }
+    if ts <= 0.0 {
+        return String::new();
+    }
     let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ts));
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
@@ -123,9 +177,11 @@ pub(crate) fn default_avatar(_seed: &str) -> String {
          <path d='M62 22 a20 20 0 1 0 10 34 a16 16 0 1 1 -10 -34z' fill='#f5d97e'/>\
          <path d='M0 100 L0 82 Q22 70 42 80 T78 78 Q92 74 100 80 L100 100 Z' fill='#070918'/>\
          <path d='M0 100 L0 90 Q28 80 52 88 T100 88 L100 100 Z' fill='#04050f'/></svg>";
-    format!("data:image/svg+xml;utf8,{}", svg.replace('#', "%23").replace(' ', "%20"))
+    format!(
+        "data:image/svg+xml;utf8,{}",
+        svg.replace('#', "%23").replace(' ', "%20")
+    )
 }
-
 
 // Media payloads travel as data: URIs inside the encrypted text.
 // NEVER show that raw code anywhere a message is previewed, quoted,
@@ -138,35 +194,80 @@ pub(crate) fn media_payload(text: &str) -> Option<(&'static str, &str, bool)> {
     };
     // Group messages are stored "Name: <payload>".
     let body = match body.split_once(": ") {
-        Some((name, rest)) if name.len() <= 40
-            && (rest.starts_with("sticker:") || rest.starts_with("gif:") || rest.starts_with("data:")) => rest,
+        Some((name, rest))
+            if name.len() <= 40
+                && (rest.starts_with("sticker:")
+                    || rest.starts_with("gif:")
+                    || rest.starts_with("data:")) =>
+        {
+            rest
+        }
         _ => body,
     };
-    if let Some(src) = body.strip_prefix("sticker:") { Some(("sticker", src, forwarded)) }
-    else if let Some(src) = body.strip_prefix("gif:") { Some(("gif", src, forwarded)) }
-    else if body.starts_with("data:audio") { Some(("audio", body, forwarded)) }
-    else if body.starts_with("data:image/gif") { Some(("gif", body, forwarded)) }
-    else if body.starts_with("data:image") { Some(("image", body, forwarded)) }
-    else if body.starts_with("data:") { Some(("file", body, forwarded)) }
-    else { None }
+    if let Some(src) = body.strip_prefix("sticker:") {
+        Some(("sticker", src, forwarded))
+    } else if let Some(src) = body.strip_prefix("gif:") {
+        Some(("gif", src, forwarded))
+    } else if body.starts_with("data:audio") {
+        Some(("audio", body, forwarded))
+    } else if body.starts_with("data:image/gif") {
+        Some(("gif", body, forwarded))
+    } else if body.starts_with("data:image") {
+        Some(("image", body, forwarded))
+    } else if body.starts_with("data:") {
+        Some(("file", body, forwarded))
+    } else {
+        None
+    }
 }
 pub(crate) fn preview_text(text: &str) -> String {
     if let Some((kind, _, forwarded)) = media_payload(text) {
-        let label = match kind { "audio" => "🎙 Voice message", "image" => "📷 Photo", "sticker" => "🎴 Sticker", "gif" => "🎞 GIF", _ => "📎 Attachment" };
-        return if forwarded { format!("↪ Forwarded · {label}") } else { label.to_string() };
+        let label = match kind {
+            "audio" => "🎙 Voice message",
+            "image" => "📷 Photo",
+            "sticker" => "🎴 Sticker",
+            "gif" => "🎞 GIF",
+            _ => "📎 Attachment",
+        };
+        return if forwarded {
+            format!("↪ Forwarded · {label}")
+        } else {
+            label.to_string()
+        };
     }
     // Legacy/embedded data URI inside otherwise normal text: cut it.
-    if let Some(i) = text.find("data:").filter(|&i| text[i..].contains(";base64,")) {
+    if let Some(i) = text
+        .find("data:")
+        .filter(|&i| text[i..].contains(";base64,"))
+    {
         let head = text[..i].trim_end();
-        let label = if text[i..].starts_with("data:audio") { "🎙 Voice message" }
-            else if text[i..].starts_with("data:image/gif") { "🎞 GIF" }
-            else if text[i..].starts_with("data:image") { "📷 Photo" } else { "📎 Attachment" };
-        return if head.is_empty() { label.to_string() } else { format!("{head} {label}") };
+        let label = if text[i..].starts_with("data:audio") {
+            "🎙 Voice message"
+        } else if text[i..].starts_with("data:image/gif") {
+            "🎞 GIF"
+        } else if text[i..].starts_with("data:image") {
+            "📷 Photo"
+        } else {
+            "📎 Attachment"
+        };
+        return if head.is_empty() {
+            label.to_string()
+        } else {
+            format!("{head} {label}")
+        };
     }
     text.to_string()
 }
 pub(crate) fn searchable_text(text: &str) -> Option<String> {
-    if media_payload(text).is_some() || text.contains(";base64,") || text.contains("sticker:data:") || text.contains("gif:data:") { None } else { Some(text.to_lowercase()) }
+    if media_payload(text).is_some()
+        || text.contains(";base64,")
+        || text.contains("sticker:data:")
+        || text.contains("gif:data:")
+    {
+        None
+    } else {
+        Some(text.to_lowercase())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -212,7 +313,9 @@ pub(crate) fn set(key: &str, value: &str) {
 
 /// Persisted string lists (sticker recents/favourites/custom).
 pub(crate) fn load_string_list(key: &str) -> Vec<String> {
-    get(key).and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default()
+    get(key)
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
 }
 pub(crate) fn save_string_list(key: &str, list: &[String]) {
     if let Ok(raw) = serde_json::to_string(list) {
@@ -238,7 +341,9 @@ pub(crate) fn pct_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -260,15 +365,24 @@ pub(crate) async fn fetch_media(
         format!("/api/{kind}/search?q={}", pct_encode(term.trim()))
     };
     let outcome = async {
-        let resp = Request::get(&format!("{}{}", relay(), path)).send().await.ok()?;
+        let resp = Request::get(&format!("{}{}", relay(), path))
+            .send()
+            .await
+            .ok()?;
         resp.json::<serde_json::Value>().await.ok()
-    }.await;
+    }
+    .await;
     match outcome {
         Some(v) => {
-            let configured = v.get("configured").and_then(|c| c.as_bool()).unwrap_or(false);
+            let configured = v
+                .get("configured")
+                .and_then(|c| c.as_bool())
+                .unwrap_or(false);
             set_configured.set(configured);
-            let results: Vec<GifItem> = v.get("results")
-                .and_then(|r| serde_json::from_value(r.clone()).ok()).unwrap_or_default();
+            let results: Vec<GifItem> = v
+                .get("results")
+                .and_then(|r| serde_json::from_value(r.clone()).ok())
+                .unwrap_or_default();
             set_results.set(results);
             if !configured {
                 set_status.set("not-configured".into());
@@ -281,7 +395,8 @@ pub(crate) async fn fetch_media(
         None => {
             set_configured.set(false);
             set_results.set(Vec::new());
-            set_status.set("Couldn't reach the service — check your connection and try again.".into());
+            set_status
+                .set("Couldn't reach the service — check your connection and try again.".into());
         }
     }
     set_loaded.set(true);
@@ -327,17 +442,34 @@ pub(crate) fn load_contacts() -> Vec<Contact> {
     Vec::new()
 }
 pub(crate) fn timer_label(secs: u64) -> &'static str {
-    match secs { 300 => "5 min", 3600 => "1 hour", 86400 => "1 day", 604800 => "1 week", _ => "off" }
+    match secs {
+        300 => "5 min",
+        3600 => "1 hour",
+        86400 => "1 day",
+        604800 => "1 week",
+        _ => "off",
+    }
 }
 
 /// Timer duration applying to a message sent at `ts` under the
 /// chat timer (prospective: only messages sent at/after the timer
 /// was set). 0 = no disappearing timer for this message.
 pub(crate) fn timer_secs_for(ts: f64, secs: u64, from: f64) -> u64 {
-    if secs > 0 && ts >= from { secs } else { 0 }
+    if secs > 0 && ts >= from {
+        secs
+    } else {
+        0
+    }
 }
 pub(crate) fn msg_expired(m: &ChatMsg, c: &Contact, now: f64) -> bool {
-    disappearing_expired(m.expire_at, m.timer_secs, m.ts, c.disappear_from, c.disappear_secs, now)
+    disappearing_expired(
+        m.expire_at,
+        m.timer_secs,
+        m.ts,
+        c.disappear_from,
+        c.disappear_secs,
+        now,
+    )
 }
 /// Stamp first-view expiry on a received message. Returns the
 /// expire_at to sync to the sender (0 if no timer / already seen).
@@ -352,7 +484,9 @@ pub(crate) fn stamp_seen(m: &mut ChatMsg, seen_ms: f64) -> f64 {
     0.0
 }
 pub(crate) fn default_disappear() -> u64 {
-    get("nocturne.rust.default_disappear").and_then(|v| v.parse().ok()).unwrap_or(0)
+    get("nocturne.rust.default_disappear")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 pub(crate) fn save_contacts(list: &[Contact]) {
@@ -363,7 +497,9 @@ pub(crate) fn save_contacts(list: &[Contact]) {
         if let Some(existing) = get("nocturne.rust.contacts")
             .and_then(|raw| serde_json::from_str::<Vec<Contact>>(&raw).ok())
         {
-            if !existing.is_empty() { return; }
+            if !existing.is_empty() {
+                return;
+            }
         }
     }
     save_contacts_force(list);
@@ -371,8 +507,11 @@ pub(crate) fn save_contacts(list: &[Contact]) {
 pub(crate) fn save_contacts_force(list: &[Contact]) {
     if let Ok(raw) = serde_json::to_string(list) {
         set("nocturne.rust.contacts", &raw);
-        if !list.is_empty() { set("nocturne.rust.contacts.bak", &raw); }
-        else if let Some(st) = storage() { let _ = st.remove_item("nocturne.rust.contacts.bak"); }
+        if !list.is_empty() {
+            set("nocturne.rust.contacts.bak", &raw);
+        } else if let Some(st) = storage() {
+            let _ = st.remove_item("nocturne.rust.contacts.bak");
+        }
     }
 }
 
@@ -390,7 +529,11 @@ pub(crate) fn random_token() -> String {
     .ok()
     .and_then(|v| v.as_string())
     .unwrap_or_default();
-    if v.len() >= 16 { v } else { format!("{}{}", new_msg_id(), new_msg_id()) }
+    if v.len() >= 16 {
+        v
+    } else {
+        format!("{}{}", new_msg_id(), new_msg_id())
+    }
 }
 
 pub(crate) fn load_json_map(key: &str) -> serde_json::Map<String, serde_json::Value> {
@@ -406,7 +549,11 @@ pub(crate) fn my_push_token(contact_id: &str) -> String {
     let mut map = load_json_map("nocturne.push_tokens_mine");
     let now = now_ms();
     let entry = map.get(contact_id).cloned().unwrap_or_default();
-    let token = entry.get("token").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let token = entry
+        .get("token")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
     let ts = entry.get("ts").and_then(|v| v.as_f64()).unwrap_or(0.0);
     if !token.is_empty() && now - ts < 7.0 * 24.0 * 3600.0 * 1000.0 {
         return token;
@@ -416,7 +563,10 @@ pub(crate) fn my_push_token(contact_id: &str) -> String {
         contact_id.to_string(),
         serde_json::json!({"token": fresh, "prev": token, "ts": now}),
     );
-    set("nocturne.push_tokens_mine", &serde_json::Value::Object(map).to_string());
+    set(
+        "nocturne.push_tokens_mine",
+        &serde_json::Value::Object(map).to_string(),
+    );
     fresh
 }
 
@@ -430,17 +580,25 @@ pub(crate) fn their_push_token(contact_id: &str) -> Option<String> {
 }
 
 pub(crate) fn remember_their_push_token(contact_id: &str, token: &str) {
-    if token.is_empty() || token.len() > 128 { return; }
+    if token.is_empty() || token.len() > 128 {
+        return;
+    }
     let mut map = load_json_map("nocturne.push_tokens_theirs");
     map.insert(contact_id.to_string(), serde_json::json!(token));
-    set("nocturne.push_tokens_theirs", &serde_json::Value::Object(map).to_string());
+    set(
+        "nocturne.push_tokens_theirs",
+        &serde_json::Value::Object(map).to_string(),
+    );
 }
 
 /// Sync token -> (display name, chat id) into the service worker's
 /// IndexedDB. Names never leave this device.
 pub(crate) fn sync_push_contacts(my_id: &str) {
     let mut entries: Vec<serde_json::Value> = Vec::new();
-    for c in load_contacts().iter().filter(|c| !c.note_to_self && c.group_name.is_none()) {
+    for c in load_contacts()
+        .iter()
+        .filter(|c| !c.note_to_self && c.group_name.is_none())
+    {
         let name = if !c.name_override.is_empty() {
             c.name_override.clone()
         } else {
@@ -472,26 +630,114 @@ pub(crate) fn sync_push_contacts(my_id: &str) {
     ));
 }
 
-/// Re-register an existing push subscription with the relay on
-/// open (subscriptions can rotate/expire silently otherwise).
-pub(crate) fn refresh_push_subscription(my_id: &str) {
+/// Ask the browser for a push subscription using the relay's
+/// current VAPID public key (fetched from the relay, never baked
+/// into the client). If an existing subscription was made with a
+/// different (rotated/revoked) key, it is dropped and re-created.
+/// Returns the subscription JSON for the caller to register with a
+/// signed request, or None when push is unavailable/not granted.
+async fn browser_push_subscription(request_permission: bool) -> Option<serde_json::Value> {
+    let resp = Request::get(&format!("{}/v1/push/public-key", relay()))
+        .send()
+        .await
+        .ok()?;
+    let data = resp.json::<serde_json::Value>().await.ok()?;
+    let public_key = data.get("public_key")?.as_str()?.to_string();
+    if public_key.is_empty() {
+        return None;
+    }
     let js = r#"(async()=>{
   try{
-    if(!('serviceWorker' in navigator)||!window.Notification||Notification.permission!=='granted')return;
-    const reg=await navigator.serviceWorker.ready;
-    let sub=await reg.pushManager.getSubscription();
-    if(!sub){
-      const key=Uint8Array.from(atob('BFTDELRFT_f-JJiQLUv2A9SI_cQH3IPVFhiSlYv5cWhGXsL5PLR120AET8lb3mBn2O5Syy2okcECEFqjRXiEyWU'.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-      sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    if(!('serviceWorker' in navigator)||!window.Notification)return '';
+    if(Notification.permission!=='granted'){
+      if(!__ASK__)return '';
+      const perm=await Notification.requestPermission();
+      if(perm!=='granted')return '';
     }
-    if(sub)await fetch('/v1/push/__MYID__', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sub)});
-  }catch(_){}
-})()"#.replace("__MYID__", my_id);
-    let _ = js_sys::eval(&js);
+    const reg=await navigator.serviceWorker.ready;
+    const keyBytes=Uint8Array.from(atob('__KEY__'.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    let sub=await reg.pushManager.getSubscription();
+    if(sub){
+      const cur=sub.options&&sub.options.applicationServerKey
+        ?Array.from(new Uint8Array(sub.options.applicationServerKey)):null;
+      const same=cur&&cur.length===keyBytes.length&&cur.every((b,i)=>b===keyBytes[i]);
+      if(!same){await sub.unsubscribe();sub=null;}
+    }
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes});
+    return sub?JSON.stringify(sub):'';
+  }catch(_){return '';}
+})()"#
+        .replace("__KEY__", &public_key)
+        .replace("__ASK__", if request_permission { "true" } else { "false" });
+    let promise = js_sys::eval(&js).ok()?.dyn_into::<js_sys::Promise>().ok()?;
+    let value = wasm_bindgen_futures::JsFuture::from(promise).await.ok()?;
+    let raw = value.as_string()?;
+    if raw.is_empty() {
+        return None;
+    }
+    serde_json::from_str(&raw).ok()
+}
+
+/// Re-register the push subscription with the relay on open
+/// (subscriptions rotate/expire silently; VAPID key rotation is
+/// handled by re-subscribing with the relay's current key).
+pub(crate) fn refresh_push_subscription(identity: &Identity) {
+    let identity = Identity::import_secret(&identity.export_secret())
+        .unwrap_or_else(|_| Identity::generate(""));
+    spawn_local(async move {
+        if let Some(sub) = browser_push_subscription(false).await {
+            let path = format!("/v1/push/{}", identity.id());
+            let _ = signed_post(&identity, &path, &sub).await;
+        }
+    });
+}
+
+/// Enable push from the settings row: request permission, subscribe
+/// with the relay's current VAPID key, register signed.
+pub(crate) fn enable_push(identity: &Identity) {
+    let identity = Identity::import_secret(&identity.export_secret())
+        .unwrap_or_else(|_| Identity::generate(""));
+    spawn_local(async move {
+        match browser_push_subscription(true).await {
+            Some(sub) => {
+                let path = format!("/v1/push/{}", identity.id());
+                let ok = signed_post(&identity, &path, &sub)
+                    .await
+                    .map(|r| r.ok())
+                    .unwrap_or(false);
+                let msg = if ok {
+                    "Push notifications on ✓"
+                } else {
+                    "Push failed: relay rejected the subscription"
+                };
+                let _ = js_sys::eval(&format!(
+                    "window.__nocturneToast&&window.__nocturneToast({msg:?})"
+                ));
+            }
+            None => {
+                let _ = js_sys::eval(
+                    "window.__nocturneToast&&window.__nocturneToast('Push failed: not allowed or unavailable (on iPhone, install Nocturne to Home Screen first)')",
+                );
+            }
+        }
+    });
 }
 
 pub(crate) async fn publish(identity: &Identity) -> Option<String> {
     let bundle = identity.public_bundle();
+    // Bundle first: signed prekey/history/push requests are verified
+    // against the stored bundle, so it must exist before they fly.
+    let mut invite_code = None;
+    if let Ok(body) = serde_json::to_value(&bundle) {
+        if let Some(resp) = signed_post(identity, "/v1/bundles", &body).await {
+            if let Ok(data) = resp.json::<serde_json::Value>().await {
+                invite_code = data
+                    .get("invite_code")
+                    .and_then(|v| v.as_str())
+                    .map(|c| format!("nocturne-{c}"));
+            }
+        }
+    }
     // Top up one-time prekeys so people can message us offline.
     let mut secrets = load_prekeys();
     {
@@ -506,42 +752,39 @@ pub(crate) async fn publish(identity: &Identity) -> Option<String> {
         }
         if secrets.len() > 240 {
             let excess: Vec<String> = secrets.keys().take(secrets.len() - 200).cloned().collect();
-            for k in excess { secrets.remove(&k); }
-        }
-        save_prekeys(&secrets);
-        if let Ok(req) = Request::post(&format!("{}/v1/prekeys", relay())).json(
-            &serde_json::json!({"identity_id": identity.id(), "prekeys": publics}),
-        ) {
-            let _ = req.send().await;
-        }
-    }
-    if let Ok(req) = Request::post(&format!("{}/v1/bundles", relay())).json(&bundle) {
-        if let Ok(resp) = req.send().await {
-            if let Ok(data) = resp.json::<serde_json::Value>().await {
-                return data.get("invite_code").and_then(|v| v.as_str()).map(|c| format!("nocturne-{c}"));
+            for k in excess {
+                secrets.remove(&k);
             }
         }
+        save_prekeys(&secrets);
+        let _ = signed_post(
+            identity,
+            "/v1/prekeys",
+            &serde_json::json!({"identity_id": identity.id(), "prekeys": publics}),
+        )
+        .await;
     }
-    None
+    invite_code
 }
-
 
 pub(crate) async fn upload_history(identity: &Identity) {
     let contacts = load_contacts();
-    if contacts.is_empty() { return; }
+    if contacts.is_empty() {
+        return;
+    }
     if let Ok(json) = serde_json::to_string(&contacts) {
         let blob = identity.encrypt_history(&json);
-        if let Ok(req) = Request::post(&format!("{}/v1/history/{}", relay(), identity.id()))
-            .json(&serde_json::json!({"blob": blob}))
-        {
-            let _ = req.send().await;
-        }
+        let path = format!("/v1/history/{}", identity.id());
+        let _ = signed_post(identity, &path, &serde_json::json!({"blob": blob})).await;
     }
 }
 
 pub(crate) async fn restore_history(identity: &Identity, set_contacts: WriteSignal<Vec<Contact>>) {
-    if !load_contacts().is_empty() { return; }
-    if let Ok(resp) = Request::get(&format!("{}/v1/history/{}", relay(), identity.id())).send().await {
+    if !load_contacts().is_empty() {
+        return;
+    }
+    let path = format!("/v1/history/{}", identity.id());
+    if let Some(resp) = signed_get(identity, &path).await {
         if let Ok(data) = resp.json::<serde_json::Value>().await {
             if let Some(blob) = data.get("blob").and_then(|b| b.as_str()) {
                 if let Some(json) = identity.decrypt_history(blob) {
@@ -549,7 +792,16 @@ pub(crate) async fn restore_history(identity: &Identity, set_contacts: WriteSign
                         let now = now_ms();
                         for c in list.iter_mut() {
                             let (secs, from) = (c.disappear_secs, c.disappear_from);
-                            c.messages.retain(|m| !disappearing_expired(m.expire_at, m.timer_secs, m.ts, from, secs, now));
+                            c.messages.retain(|m| {
+                                !disappearing_expired(
+                                    m.expire_at,
+                                    m.timer_secs,
+                                    m.ts,
+                                    from,
+                                    secs,
+                                    now,
+                                )
+                            });
                             c.unread = 0;
                         }
                         save_contacts(&list);
@@ -587,7 +839,10 @@ pub(crate) async fn send_one_hints(
 ) -> bool {
     let url = format!("{}/v1/prekeys/{}", relay(), member.identity_id);
     let prekey: Option<PrekeyPublic> = match Request::get(&url).send().await {
-        Ok(resp) => resp.json::<serde_json::Value>().await.ok()
+        Ok(resp) => resp
+            .json::<serde_json::Value>()
+            .await
+            .ok()
             .and_then(|v| serde_json::from_value(v.get("prekey")?.clone()).ok()),
         Err(_) => None,
     };

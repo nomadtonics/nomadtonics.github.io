@@ -15,17 +15,17 @@ def b64(f): return base64.b64encode(f.read_bytes()).decode()
 jh=js.name.removeprefix("nocturne-ui-").removesuffix(".js")
 ch=css.name.removeprefix("style-").removesuffix(".css")
 s=re.sub(r'const RUST_NOCTURNE_UI_[0-9A-F]+_JS_B64: &str = "[^"]*";',
-         f'const RUST_NOCTURNE_UI_{jh.upper()}_JS_B64: &str = "{b64(js)}";',s,count=1)
+         f'const RUST_NOCTURNE_UI_{jh.upper()}_JS_B64: &str = "{b64(js)}";',s,count=0)
 s=re.sub(r'const RUST_NOCTURNE_UI_[0-9A-F]+_BG_WASM_B64: &str = "[^"]*";',
-         f'const RUST_NOCTURNE_UI_{jh.upper()}_BG_WASM_B64: &str = "{b64(wasm)}";',s,count=1)
+         f'const RUST_NOCTURNE_UI_{jh.upper()}_BG_WASM_B64: &str = "{b64(wasm)}";',s,count=0)
 s=re.sub(r'const RUST_STYLE_[0-9A-F]+_CSS_B64: &str = "[^"]*";',
-         f'const RUST_STYLE_{ch.upper()}_CSS_B64: &str = "{b64(css)}";',s,count=1)
-s=re.sub(r'"nocturne-ui-[0-9a-f]+\.js" => \("text/javascript", RUST_NOCTURNE_UI_[0-9A-F]+_JS_B64\)',
-         f'"{js.name}" => ("text/javascript", RUST_NOCTURNE_UI_{jh.upper()}_JS_B64)',s,count=1)
-s=re.sub(r'"nocturne-ui-[0-9a-f]+_bg\.wasm" => \("application/wasm", RUST_NOCTURNE_UI_[0-9A-F]+_BG_WASM_B64\)',
-         f'"{wasm.name}" => ("application/wasm", RUST_NOCTURNE_UI_{jh.upper()}_BG_WASM_B64)',s,count=1)
-s=re.sub(r'"style-[0-9a-f]+\.css" => \("text/css", RUST_STYLE_[0-9A-F]+_CSS_B64\)',
-         f'"{css.name}" => ("text/css", RUST_STYLE_{ch.upper()}_CSS_B64)',s,count=1)
+         f'const RUST_STYLE_{ch.upper()}_CSS_B64: &str = "{b64(css)}";',s,count=0)
+s=re.sub(r'"nocturne-ui-[0-9a-f]+\.js"', f'"{js.name}"', s, count=0)
+s=re.sub(r'RUST_NOCTURNE_UI_[0-9A-F]+_JS_B64\)', f'RUST_NOCTURNE_UI_{jh.upper()}_JS_B64)', s, count=0)
+s=re.sub(r'"nocturne-ui-[0-9a-f]+_bg\.wasm"', f'"{wasm.name}"', s, count=0)
+s=re.sub(r'RUST_NOCTURNE_UI_[0-9A-F]+_BG_WASM_B64', f'RUST_NOCTURNE_UI_{jh.upper()}_BG_WASM_B64', s, count=0)
+s=re.sub(r'"style-[0-9a-f]+\.css"', f'"{css.name}"', s, count=0)
+s=re.sub(r'RUST_STYLE_[0-9A-F]+_CSS_B64\)', f'RUST_STYLE_{ch.upper()}_CSS_B64)', s, count=0)
 assert jh in s and ch in s
 p.write_text(s)
 print("embedded")

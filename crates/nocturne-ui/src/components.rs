@@ -1,21 +1,11 @@
 //! Shared components: EditField (contenteditable, no iOS
 //! accessory-bar form fields) and Onboarding (sign-up / recovery).
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use futures_util::StreamExt;
-use gloo_net::http::Request;
-use gloo_net::websocket::{futures::WebSocket, Message};
+use crate::state::*;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
-use nocturne_core::{
-    decrypt_with_prekey_authenticated, disappearing_expired, encrypt_to_prekey, seen_expire_at, safety_number, Envelope, Identity, PrekeyPublic,
-    PrekeySecret, PublicBundle,
-};
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use nocturne_core::Identity;
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
-use crate::state::*;
 
 /// v18: shared text entry as contenteditable div — NO form
 /// controls anywhere in the DOM, so iOS shows no ^ v ✓ form
@@ -159,12 +149,11 @@ pub(crate) fn Onboarding() -> impl IntoView {
                                 match Identity::from_phrase(&display, raw.trim()) {
                                     Ok(restored) => {
                                         set("nocturne.rust.identity", &restored.export_secret());
-                                        set("nocturne.rust.phrase", &raw.trim().split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase());
+                                        set("nocturne.rust.phrase", &raw.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase());
                                         if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
                                     }
                                     Err(_) => set_error.set("Those 24 words don't check out — verify spelling and order.".into()),
                                 }
-                                return;
                             }
                         }>"Log in"</button>
                         <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| set_mode.set("welcome".into())>"‹ Back"</button>

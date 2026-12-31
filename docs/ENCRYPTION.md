@@ -81,3 +81,29 @@ from one-time prekeys consumed on receipt, but there is no
 post-compromise healing within a conversation yet — that is the
 real-MLS (OpenMLS) migration, deferred deliberately rather than
 ripped-and-replaced. Unaudited; not for real secrets.
+
+## Relay hardening (31 Dec 2026, build v42)
+
+- **VAPID key in configuration** — the push private key is loaded
+  from the `VAPID_PRIVATE_KEY_PEM` server environment secret, never
+  from source. The previously committed key was rotated/revoked.
+  Clients fetch the current public key from
+  `GET /v1/push/public-key` and re-subscribe if it changed.
+- **Signed relay requests** — writes to an identity's own resources
+  (bundle, prekeys, invites, history, push subscription) and reads
+  that drain its queue/history (envelope collect, WebSocket,
+  history restore) require an Ed25519 signature from that identity
+  over method + path + timestamp + body hash (5-minute window).
+  Prekeys must additionally carry the owner's prekey signature.
+- **Envelope submission stays unauthenticated on purpose** —
+  signing it would reveal the sender to the relay and break sealed
+  sender. It is instead recipient-checked, shape/size validated
+  and rate limited; the sender is authenticated inside the
+  ciphertext (envelope v2). Prekey fetch is likewise public
+  (authenticating the fetcher would reveal who is about to message
+  whom) and bounded by per-IP/per-target rate limits; residual
+  prekey-drain risk is mitigated by clients re-uploading on open.
+- **Validation + rate limiting** — identity-ID format, bundle
+  signature/fingerprint, payload types/sizes (bundle, history,
+  push endpoint/keys, envelope fields) and fixed-window per-IP /
+  per-target limits on writes, reads, envelopes and prekey pops.

@@ -45,7 +45,11 @@ fn derive(secret: &[u8], info: &str) -> [u8; 32] {
 /// Pad plaintext to the next bucket so size leaks less.
 fn pad(data: &[u8]) -> Vec<u8> {
     const BUCKETS: [usize; 5] = [256, 1024, 4096, 16384, 65536];
-    let target = BUCKETS.iter().copied().find(|b| *b >= data.len() + 4).unwrap_or(data.len() + 4);
+    let target = BUCKETS
+        .iter()
+        .copied()
+        .find(|b| *b >= data.len() + 4)
+        .unwrap_or(data.len() + 4);
     let mut out = Vec::with_capacity(target);
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(data);
@@ -58,7 +62,9 @@ fn unpad(data: &[u8]) -> Result<Vec<u8>> {
         return Err(Error::DecryptionFailed);
     }
     let len = u32::from_be_bytes(data[..4].try_into().unwrap()) as usize;
-    data.get(4..4 + len).map(<[u8]>::to_vec).ok_or(Error::DecryptionFailed)
+    data.get(4..4 + len)
+        .map(<[u8]>::to_vec)
+        .ok_or(Error::DecryptionFailed)
 }
 
 /// Shared state of one conversation epoch. The same type serves a
@@ -76,7 +82,11 @@ impl Epoch {
     pub fn new(members: Vec<String>) -> Self {
         let mut secret = [0u8; 32];
         OsRng.fill_bytes(&mut secret);
-        Self { number: 0, members, secret }
+        Self {
+            number: 0,
+            members,
+            secret,
+        }
     }
 
     /// The bytes to distribute to each member inside a hybrid
@@ -165,9 +175,18 @@ impl SenderChain {
         let mut nonce = [0u8; 12];
         OsRng.fill_bytes(&mut nonce);
         let cipher = ChaCha20Poly1305::new(Key::from_slice(&key));
-        let aad = format!("nocturne-epoch:{}:{}:{}", self.epoch, self.sender_id, self.counter);
+        let aad = format!(
+            "nocturne-epoch:{}:{}:{}",
+            self.epoch, self.sender_id, self.counter
+        );
         let ciphertext = cipher
-            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &pad(plaintext), aad: aad.as_bytes() })
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: &pad(plaintext),
+                    aad: aad.as_bytes(),
+                },
+            )
             .expect("aead encrypt");
         let message = EpochMessage {
             epoch: self.epoch,
@@ -188,13 +207,24 @@ impl Epoch {
         }
         let chain = self.sender_chain(&message.sender_id);
         let key = chain.message_key(message.counter);
-        let nonce = URL_SAFE_NO_PAD.decode(&message.nonce).map_err(|_| Error::InvalidEncoding)?;
+        let nonce = URL_SAFE_NO_PAD
+            .decode(&message.nonce)
+            .map_err(|_| Error::InvalidEncoding)?;
         let ciphertext = URL_SAFE_NO_PAD
             .decode(&message.ciphertext)
             .map_err(|_| Error::InvalidEncoding)?;
-        let aad = format!("nocturne-epoch:{}:{}:{}", message.epoch, message.sender_id, message.counter);
+        let aad = format!(
+            "nocturne-epoch:{}:{}:{}",
+            message.epoch, message.sender_id, message.counter
+        );
         let padded = ChaCha20Poly1305::new(Key::from_slice(&key))
-            .decrypt(Nonce::from_slice(&nonce), Payload { msg: &ciphertext, aad: aad.as_bytes() })
+            .decrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: &ciphertext,
+                    aad: aad.as_bytes(),
+                },
+            )
             .map_err(|_| Error::DecryptionFailed)?;
         unpad(&padded)
     }
@@ -223,19 +253,25 @@ mod tests {
         let msg = carol.encrypt(b"hi everyone");
         for member_copy in 0..3 {
             let copy = Epoch::from_welcome(group.members.clone(), &group.welcome_bytes()).unwrap();
-            assert_eq!(copy.decrypt(&msg).unwrap(), b"hi everyone", "copy {member_copy}");
+            assert_eq!(
+                copy.decrypt(&msg).unwrap(),
+                b"hi everyone",
+                "copy {member_copy}"
+            );
         }
     }
 
     #[test]
     fn removed_member_cannot_read_new_epoch() {
         let group = Epoch::new(members(&["alice", "bob", "mallory"]));
-        let mallory_old = Epoch::from_welcome(group.members.clone(), &group.welcome_bytes()).unwrap();
+        let mallory_old =
+            Epoch::from_welcome(group.members.clone(), &group.welcome_bytes()).unwrap();
         let rotated = group.rotate(members(&["alice", "bob"]));
         let mut alice = rotated.sender_chain("alice");
         let msg = alice.encrypt(b"mallory is out");
         assert!(mallory_old.decrypt(&msg).is_err());
-        let bob_new = Epoch::from_welcome(rotated.members.clone(), &rotated.welcome_bytes()).unwrap();
+        let bob_new =
+            Epoch::from_welcome(rotated.members.clone(), &rotated.welcome_bytes()).unwrap();
         assert_eq!(bob_new.decrypt(&msg).unwrap(), b"mallory is out");
         // Mailbox token rotates too, unlinking epochs at the relay.
         assert_ne!(group.mailbox_token(), rotated.mailbox_token());

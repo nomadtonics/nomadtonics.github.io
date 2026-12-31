@@ -6,7 +6,7 @@
 // local map of opaque per-contact push tokens -> {name, chatId}
 // into IndexedDB on this device only. A push payload carries just
 // the token (+ message id); this worker resolves the name locally.
-const CACHE = 'nocturne-v41-20261231';
+const CACHE = 'nocturne-v42-20261231';
 const DB_NAME = 'nocturne-push';
 const STORE = 'kv';
 
@@ -130,6 +130,46 @@ self.addEventListener('push', e => {
       timestamp: Date.now(),
       data: { url, chat: chatId, msg, kind },
     });
+  })());
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const data = e.notification.data || {};
+  const url = data.url || '/';
+  e.waitUntil((async () => {
+    const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (wins.length) {
+      const client = wins[0];
+      await client.focus().catch(() => {});
+      client.postMessage({ type: 'nocturne-open-chat', chat: data.chat || '', msg: data.msg || '', kind: data.kind || 'chat', url });
+    } else {
+      await clients.openWindow(url);
+    }
+  })());
+});
+
+// If the push subscription rotates, re-register it with the relay
+// so notifications do not silently stop.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  // The service worker has no identity key, so it cannot register
+  // the new subscription with the relay (signed requests only).
+  // Re-subscribe with the relay's current VAPID key here; the app
+  // registers it with a signed request next time it opens.
+  event.waitUntil((async () => {
+    try {
+      const res = await fetch('/v1/push/public-key');
+      const data = await res.json();
+      if (!data.public_key) return;
+      const key = Uint8Array.from(
+        atob(data.public_key.replace(/-/g, '+').replace(/_/g, '/')),
+        (c) => c.charCodeAt(0)
+      );
+      await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: key,
+      });
+    } catch (_) {}
   })());
 });
 

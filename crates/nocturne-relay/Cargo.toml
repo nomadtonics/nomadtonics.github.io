@@ -5,9 +5,8 @@ edition.workspace = true
 license.workspace = true
 description = "Nocturne relay (Axum): public bundles, one-time prekeys and ciphertext envelopes only"
 
-# Still deliberately no crypto dependency: the relay only ever handles
-# opaque JSON. It cannot decrypt messages because it never sees a
-# private key or a plaintext.
+# The relay verifies identity signatures (nocturne-core) but never
+# sees a private key or plaintext, so it still cannot decrypt.
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["full"] }
@@ -21,3 +20,5 @@ tokio-postgres-rustls = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "stream", "system-proxy"] }
+nocturne-core = { path = "../nocturne-core" }
+base64 = "0.22"

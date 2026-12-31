@@ -14,7 +14,7 @@
 :root{
   --bg:#000; --panel:#1c1c1e; --panel2:#2c2c2e; --text:#f5f5f7;
   --muted:#9a9aa3; --line:rgba(255,255,255,.10); --accent:#2f6bff;
-  --danger:#ff453a; --glass:rgba(38,40,54,.92);
+  --danger:#ff453a; --glass:rgba(38,40,54,.80);
   --glass-border:rgba(255,255,255,.16);
   --glass-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 6px 18px rgba(0,0,0,.28);
   --safe-top:env(safe-area-inset-top); --safe-bottom:env(safe-area-inset-bottom);
@@ -42,11 +42,11 @@ p{margin:.4em 0}
 /* ---------- app frame ---------- */
 .app{position:fixed;left:0;right:0;top:var(--vv-top,0px);height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--text);
   --bg:#000;--panel:#1c1c1e;--panel2:#2c2c2e;--text:#f5f5f7;--muted:#9a9aa3;
-  --line:rgba(255,255,255,.10);--glass:rgba(38,40,54,.92);
+  --line:rgba(255,255,255,.10);--glass:rgba(38,40,54,.80);
   --glass-border:rgba(255,255,255,.16);
   --glass-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 6px 18px rgba(0,0,0,.28)}
 .app.theme-light{--bg:#f2f2f7;--panel:#fff;--panel2:#e9e9ee;--text:#1c1c1e;
-  --muted:#6e6e73;--line:rgba(0,0,0,.08);--glass:rgba(255,255,255,.92);
+  --muted:#6e6e73;--line:rgba(0,0,0,.08);--glass:rgba(255,255,255,.82);
   --glass-border:rgba(23,26,46,.10);
   --glass-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 6px 18px rgba(23,26,46,.14)}
 html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
@@ -111,11 +111,20 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 .tab-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .tab-label{font-size:11px}
 
-/* ---------- chat screen: header / messages / composer rows ---------- */
-.chat-screen{background:var(--bg)}
-/* v41: wallpaper only behind messages; header/composer plain app bg,
-   so kb strip above accessory pill matches composer row */
-.chat-topbar,#composer{background:var(--bg)}
+/* ---------- chat screen: glossy overlay (v42) ----------
+   Wallpaper paints the whole chat screen (inline style), including
+   the keyboard-padding region, so header/composer pills and the
+   iOS accessory pill float over wallpaper — no solid bands.
+   Header/composer are transparent overlays; messages scroll
+   full-height behind them with padding so first/last are reachable.
+   Composer bottom = --kb (keyboard + accessory height), so it sits
+   fully above the accessory pill. */
+.chat-screen{background:var(--bg);padding-bottom:0}
+.chat-topbar,#composer{background:transparent}
+.chat-topbar{position:absolute;top:0;left:0;right:0;z-index:20}
+#composer{position:absolute;left:0;right:0;bottom:var(--kb,0px);z-index:20}
+.chat-search-bar{position:absolute;left:0;right:0;z-index:19;
+  top:calc(68px + var(--safe-top));background:transparent}
 .chat-topbar{gap:8px;justify-content:flex-start}
 .chat-topbar .back{font-size:30px;line-height:1;padding:0 0 3px}
 @media(min-width:900px){.chat-topbar .back{display:none}}
@@ -127,11 +136,14 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 .identity-text{min-width:0;display:flex;flex-direction:column;line-height:1.2}
 .identity-text b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px}
 .identity-sub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chat-search-bar{flex:none;display:flex;align-items:center;gap:6px;padding:0 14px 8px}
+.chat-search-bar{display:flex;align-items:center;gap:6px;padding:0 14px 8px}
 .chat-search-bar .edit-field{padding:9px 16px}
 
-#msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;
-  display:flex;flex-direction:column;gap:8px;padding:12px 16px 18px;scrollbar-width:thin}
+#msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;background:transparent;
+  display:flex;flex-direction:column;gap:8px;scrollbar-width:thin;
+  padding:calc(84px + var(--safe-top)) 16px calc(92px + var(--kb,0px) + var(--safe-bottom));
+  scroll-padding-top:calc(84px + var(--safe-top));
+  scroll-padding-bottom:calc(92px + var(--kb,0px) + var(--safe-bottom))}
 #msgs::before{content:"";margin-top:auto}
 .msg-row{flex:none}
 .msg{max-width:min(78%,560px);padding:10px 14px;border-radius:20px;position:relative;
@@ -139,7 +151,7 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 .msg.me{margin-left:auto;background:#2c2c2e;color:#f5f5f7;border-bottom-right-radius:6px}
 .theme-light .msg.me{background:#e9e9ee;color:#1c1c1e}
 .msg.them{margin-right:auto;background:transparent;padding-left:4px}
-#msgs[style*="gradient"] .msg.them{background:rgba(28,28,30,.72);padding-left:14px;color:#f5f5f7}
+.chat-screen[style*="gradient"] .msg.them{background:rgba(28,28,30,.72);padding-left:14px;color:#f5f5f7}
 .msg.flash{outline:2px solid var(--accent)}
 .msg-body{display:flex;align-items:flex-end;gap:10px}
 .msg-content{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
@@ -163,7 +175,7 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 .voice-msg audio{max-width:220px;height:36px}
 
 /* ---------- composer (Signal style, in flow) ---------- */
-#composer{flex:none;padding:8px 12px calc(8px + var(--safe-bottom)*.35);background:var(--bg)}
+#composer{padding:8px 12px calc(8px + var(--safe-bottom)*.35)}
 .composer-row,.voice-row{display:flex;align-items:flex-end;gap:8px;width:100%}
 #composer .composer-plus{flex:none;width:48px;height:48px;min-height:48px;border-radius:50%;
   display:grid;place-items:center;font-size:26px;font-weight:300;padding:0;
@@ -204,7 +216,7 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 .voice-slide{margin-left:auto;color:var(--muted);font-size:16px;white-space:nowrap}
 .voice-mic-big{flex:none;width:76px;height:76px;border-radius:50%;background:#ff3b30;color:#fff;
   display:grid;place-items:center;box-shadow:0 10px 28px rgba(255,59,48,.45);margin-bottom:-6px}
-.voice-lock-hint{position:absolute;right:22px;bottom:120px;z-index:47;width:44px;
+.voice-lock-hint{position:absolute;right:22px;bottom:calc(120px + var(--kb,0px));z-index:47;width:44px;
   padding:10px 0 6px;border-radius:22px;display:flex;flex-direction:column;align-items:center;gap:2px;
   background:var(--glass);border:1px solid var(--glass-border)}
 .voice-cancel{margin-left:auto;background:transparent;border:0;box-shadow:none;
@@ -221,7 +233,7 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
   -webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
 /* ---------- overlays: attach, tray, sheets, menus ---------- */
-.attach-menu{position:absolute;left:12px;bottom:calc(72px + var(--safe-bottom));z-index:45;
+.attach-menu{position:absolute;left:12px;bottom:calc(72px + var(--kb,0px) + var(--safe-bottom));z-index:45;
   width:210px;padding:8px;border-radius:22px;background:var(--panel);
   border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.45)}
 .attach-row{display:flex;align-items:center;gap:12px;width:100%;border:0;background:transparent;
@@ -229,7 +241,7 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
 .attach-row:active{background:var(--panel2)}
 .attach-icon{font-size:22px}
 .picker-panel,.emoji-menu{position:absolute;left:12px;right:12px;
-  bottom:calc(84px + var(--safe-bottom));z-index:46;border-radius:24px;padding:12px;
+  bottom:calc(84px + var(--kb,0px) + var(--safe-bottom));z-index:46;border-radius:24px;padding:12px;
   background:var(--panel);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.45)}
 .emoji-menu{display:flex;flex-wrap:wrap;gap:4px}
 .emoji-btn{width:44px;height:44px;min-height:44px;font-size:24px;background:transparent;
@@ -239,7 +251,7 @@ html:has(.app.theme-light),body:has(.app.theme-light){background:#f2f2f7}
   display:flex;flex-direction:column;padding:6px 12px calc(8px + var(--safe-bottom));
   background:var(--panel);border-top:1px solid var(--line);border-radius:22px 22px 0 0;
   box-shadow:0 -12px 40px rgba(0,0,0,.4)}
-.chat-screen:has(.tray) #composer{margin-bottom:var(--tray-h,340px)}
+.chat-screen:has(.tray) #composer{bottom:var(--tray-h,340px)}
 .tray-handle{flex:none;width:72px;height:24px;margin:0 auto 4px;display:grid;place-items:center;touch-action:none;cursor:grab}
 .tray-handle::after{content:"";width:40px;height:5px;border-radius:99px;background:rgba(120,120,128,.5)}
 .tray-top{flex:none;display:flex;align-items:center;gap:10px}

@@ -12,9 +12,9 @@
 //! How a message is encrypted (hybrid, like Signal's PQXDH idea):
 //!   1. X25519 Diffie–Hellman        (classical)
 //!   2. ML-KEM-768 encapsulation     (post-quantum, FIPS 203)
-//!   Both shared secrets are mixed with HKDF-SHA256, so an attacker
-//!   must break *both* to recover the message key. The message itself
-//!   is encrypted with ChaCha20-Poly1305.
+//!      Both shared secrets are mixed with HKDF-SHA256, so an attacker
+//!      must break *both* to recover the message key. The message itself
+//!      is encrypted with ChaCha20-Poly1305.
 //!
 //! The sender's identity travels *inside* the encrypted payload
 //! (sealed-sender style), so the relay only sees: recipient ID,
@@ -37,7 +37,10 @@ use ml_kem::{
     kem::{Decapsulate, Encapsulate},
     Encoded, EncodedSizeUser, KemCore, MlKem768,
 };
-use rand::{rngs::{OsRng, StdRng}, RngCore, SeedableRng};
+use rand::{
+    rngs::{OsRng, StdRng},
+    RngCore, SeedableRng,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -86,7 +89,9 @@ fn b64(bytes: &[u8]) -> String {
 }
 
 fn unb64(s: &str) -> Result<Vec<u8>> {
-    URL_SAFE_NO_PAD.decode(s).map_err(|_| Error::InvalidEncoding)
+    URL_SAFE_NO_PAD
+        .decode(s)
+        .map_err(|_| Error::InvalidEncoding)
 }
 
 fn unb64_array<const N: usize>(s: &str) -> Result<[u8; N]> {
@@ -117,6 +122,48 @@ fn identity_id_from(signing_pub: &[u8], x_pub: &[u8], kem_pub: &[u8]) -> String 
     hasher.update(kem_pub);
     let digest = hasher.finalize();
     format!("nocturne-{}", grouped(&hex(&digest[..16])))
+}
+
+/// Canonical string signed for authenticated relay requests.
+/// Shared by client (sign) and relay (verify) so they cannot drift.
+pub fn relay_request_canonical(
+    method: &str,
+    path: &str,
+    timestamp_secs: u64,
+    body: &[u8],
+) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(body);
+    format!(
+        "nocturne-relay-v1\n{}\n{}\n{}\n{}",
+        method.to_ascii_uppercase(),
+        path,
+        timestamp_secs,
+        hex(&hasher.finalize())
+    )
+}
+
+/// Verify a relay-request signature against a bundle's signing key.
+/// Caller must also check the timestamp window and that the bundle
+/// itself verifies (fingerprint binds identity_id to the keys).
+pub fn verify_relay_request(
+    bundle: &PublicBundle,
+    method: &str,
+    path: &str,
+    timestamp_secs: u64,
+    body: &[u8],
+    signature_b64: &str,
+) -> Result<()> {
+    bundle.verify()?;
+    let verifying_key = VerifyingKey::from_bytes(&unb64_array::<32>(&bundle.signing_public_key)?)
+        .map_err(|_| Error::InvalidKey)?;
+    let signature = Signature::from_bytes(&unb64_array::<64>(signature_b64)?);
+    verifying_key
+        .verify(
+            relay_request_canonical(method, path, timestamp_secs, body).as_bytes(),
+            &signature,
+        )
+        .map_err(|_| Error::InvalidSignature)
 }
 
 fn random_id() -> String {
@@ -187,7 +234,7 @@ impl Identity {
     pub fn generate(display_name: impl Into<String>) -> Self {
         let mut rng = OsRng;
         let signing_key = SigningKey::generate(&mut rng);
-        let x_secret = StaticSecret::random_from_rng(&mut rng);
+        let x_secret = StaticSecret::random_from_rng(rng);
         let (mlkem_dk, mlkem_ek) = MlKem768::generate(&mut rng);
         Identity {
             display_name: display_name.into(),
@@ -205,7 +252,13 @@ impl Identity {
         let signing_key = SigningKey::generate(&mut rng);
         let x_secret = StaticSecret::random_from_rng(&mut rng);
         let (mlkem_dk, mlkem_ek) = MlKem768::generate(&mut rng);
-        Identity { display_name: display_name.into(), signing_key, x_secret, mlkem_dk, mlkem_ek }
+        Identity {
+            display_name: display_name.into(),
+            signing_key,
+            x_secret,
+            mlkem_dk,
+            mlkem_ek,
+        }
     }
 
     /// New 24-word recovery phrase + the identity it restores.
@@ -219,7 +272,11 @@ impl Identity {
 
     /// Restore the exact identity from its 24-word recovery phrase.
     pub fn from_phrase(display_name: impl Into<String>, phrase: &str) -> Result<Self> {
-        let normalized = phrase.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let normalized = phrase
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
         let mnemonic = bip39::Mnemonic::parse(&normalized).map_err(|_| Error::InvalidEncoding)?;
         let entropy = mnemonic.to_entropy();
         let seed: [u8; 32] = entropy.try_into().map_err(|_| Error::InvalidEncoding)?;
@@ -238,7 +295,12 @@ impl Identity {
         identity_id_from(
             self.signing_key.verifying_key().as_bytes(),
             XPublicKey::from(&self.x_secret).as_bytes(),
-            &self.mlkem_ek.as_bytes().iter().copied().collect::<Vec<u8>>(),
+            &self
+                .mlkem_ek
+                .as_bytes()
+                .iter()
+                .copied()
+                .collect::<Vec<u8>>(),
         )
     }
 
@@ -249,13 +311,40 @@ impl Identity {
             display_name: self.display_name.clone(),
             signing_public_key: b64(self.signing_key.verifying_key().as_bytes()),
             x25519_public_key: b64(XPublicKey::from(&self.x_secret).as_bytes()),
-            mlkem_encapsulation_key: b64(
-                &self.mlkem_ek.as_bytes().iter().copied().collect::<Vec<u8>>(),
-            ),
+            mlkem_encapsulation_key: b64(&self
+                .mlkem_ek
+                .as_bytes()
+                .iter()
+                .copied()
+                .collect::<Vec<u8>>()),
             signature: String::new(),
         };
-        bundle.signature = b64(self.signing_key.sign(bundle.canonical().as_bytes()).to_bytes().as_slice());
+        bundle.signature = b64(self
+            .signing_key
+            .sign(bundle.canonical().as_bytes())
+            .to_bytes()
+            .as_slice());
         bundle
+    }
+
+    /// Sign a relay request so the relay can verify this identity
+    /// owns the resource being written/read. Canonical form binds
+    /// method, path, timestamp and a hash of the exact body bytes,
+    /// so a captured signature cannot be replayed onto another
+    /// endpoint or payload (relay enforces a short time window).
+    pub fn sign_relay_request(
+        &self,
+        method: &str,
+        path: &str,
+        timestamp_secs: u64,
+        body: &[u8],
+    ) -> String {
+        let canonical = relay_request_canonical(method, path, timestamp_secs, body);
+        b64(self
+            .signing_key
+            .sign(canonical.as_bytes())
+            .to_bytes()
+            .as_slice())
     }
 
     /// Generate a one-time prekey and publish the public half to a relay,
@@ -264,24 +353,21 @@ impl Identity {
     /// what gives past messages forward secrecy in this design.
     pub fn generate_prekey(&self) -> (PrekeySecret, PrekeyPublic) {
         let mut rng = OsRng;
-        let x_secret = StaticSecret::random_from_rng(&mut rng);
+        let x_secret = StaticSecret::random_from_rng(rng);
         let (mlkem_dk, mlkem_ek) = MlKem768::generate(&mut rng);
         let mut public = PrekeyPublic {
             version: 1,
             prekey_id: random_id(),
             identity_id: self.id(),
             x25519_public_key: b64(XPublicKey::from(&x_secret).as_bytes()),
-            mlkem_encapsulation_key: b64(
-                &mlkem_ek.as_bytes().iter().copied().collect::<Vec<u8>>(),
-            ),
+            mlkem_encapsulation_key: b64(&mlkem_ek.as_bytes().iter().copied().collect::<Vec<u8>>()),
             signature: String::new(),
         };
-        public.signature = b64(
-            self.signing_key
-                .sign(public.canonical().as_bytes())
-                .to_bytes()
-                .as_slice(),
-        );
+        public.signature = b64(self
+            .signing_key
+            .sign(public.canonical().as_bytes())
+            .to_bytes()
+            .as_slice());
         let secret = PrekeySecret {
             prekey_id: public.prekey_id.clone(),
             x_secret,
@@ -319,7 +405,8 @@ impl Identity {
         ikm.extend_from_slice(&self.x_secret.to_bytes());
         let hkdf = Hkdf::<Sha256>::new(Some(b"nocturne-history-v2"), &ikm);
         let mut key = [0u8; 32];
-        hkdf.expand(b"history-backup", &mut key).expect("32-byte HKDF output");
+        hkdf.expand(b"history-backup", &mut key)
+            .expect("32-byte HKDF output");
         key
     }
 
@@ -332,7 +419,10 @@ impl Identity {
         let ct = cipher
             .encrypt(
                 Nonce::from_slice(&nonce),
-                Payload { msg: plaintext.as_bytes(), aad: b"nocturne-history-v2" },
+                Payload {
+                    msg: plaintext.as_bytes(),
+                    aad: b"nocturne-history-v2",
+                },
             )
             .unwrap_or_default();
         format!("v2.{}.{}", b64(&nonce), b64(&ct))
@@ -347,7 +437,10 @@ impl Identity {
             let pt = cipher
                 .decrypt(
                     Nonce::from_slice(&nonce),
-                    Payload { msg: ct.as_slice(), aad: b"nocturne-history-v2" },
+                    Payload {
+                        msg: ct.as_slice(),
+                        aad: b"nocturne-history-v2",
+                    },
                 )
                 .ok()?;
             return String::from_utf8(pt).ok();
@@ -357,14 +450,21 @@ impl Identity {
         let nonce = unb64(n).ok()?;
         let ct = unb64(c).ok()?;
         let cipher = ChaCha20Poly1305::new(Key::from_slice(&self.history_key()));
-        let pt = cipher.decrypt(Nonce::from_slice(&nonce), ct.as_slice()).ok()?;
+        let pt = cipher
+            .decrypt(Nonce::from_slice(&nonce), ct.as_slice())
+            .ok()?;
         String::from_utf8(pt).ok()
     }
 
     pub fn import_secret(json: &str) -> Result<Self> {
         let value: serde_json::Value =
             serde_json::from_str(json).map_err(|_| Error::Serialization)?;
-        let get = |k: &str| value.get(k).and_then(|v| v.as_str()).ok_or(Error::InvalidEncoding);
+        let get = |k: &str| {
+            value
+                .get(k)
+                .and_then(|v| v.as_str())
+                .ok_or(Error::InvalidEncoding)
+        };
         let signing_key = SigningKey::from_bytes(&unb64_array::<32>(get("signing_seed")?)?);
         let x_secret = StaticSecret::from(unb64_array::<32>(get("x_secret")?)?);
         let dk_bytes = unb64(get("mlkem_dk")?)?;
@@ -425,10 +525,9 @@ impl PrekeyPublic {
         if self.identity_id != owner.identity_id {
             return Err(Error::IdentityMismatch);
         }
-        let verifying_key = VerifyingKey::from_bytes(&unb64_array::<32>(
-            &owner.signing_public_key,
-        )?)
-        .map_err(|_| Error::InvalidKey)?;
+        let verifying_key =
+            VerifyingKey::from_bytes(&unb64_array::<32>(&owner.signing_public_key)?)
+                .map_err(|_| Error::InvalidKey)?;
         let signature = Signature::from_bytes(&unb64_array::<64>(&self.signature)?);
         verifying_key
             .verify(self.canonical().as_bytes(), &signature)
@@ -462,7 +561,12 @@ impl PrekeySecret {
     pub fn import_secret(json: &str) -> Result<Self> {
         let value: serde_json::Value =
             serde_json::from_str(json).map_err(|_| Error::Serialization)?;
-        let get = |k: &str| value.get(k).and_then(|v| v.as_str()).ok_or(Error::InvalidEncoding);
+        let get = |k: &str| {
+            value
+                .get(k)
+                .and_then(|v| v.as_str())
+                .ok_or(Error::InvalidEncoding)
+        };
         let dk_bytes = unb64(get("mlkem_dk")?)?;
         let mut dk_encoded = Encoded::<MlKemDk>::default();
         if dk_bytes.len() != dk_encoded.len() {
@@ -549,7 +653,9 @@ fn pad_to_bucket(plaintext: &Plaintext) -> Result<Vec<u8>> {
         sig: plaintext.sig.clone(),
         pad: Some(String::new()),
     };
-    let overhead = serde_json::to_vec(&padded).map_err(|_| Error::Serialization)?.len();
+    let overhead = serde_json::to_vec(&padded)
+        .map_err(|_| Error::Serialization)?
+        .len();
     if overhead >= target {
         return Ok(base);
     }
@@ -566,7 +672,11 @@ fn pad_to_bucket(plaintext: &Plaintext) -> Result<Vec<u8>> {
 /// both identity IDs (order-independent), shown as 12 groups of 5
 /// digits. Compare in person / over a trusted channel.
 pub fn safety_number(id_a: &str, id_b: &str) -> String {
-    let (first, second) = if id_a <= id_b { (id_a, id_b) } else { (id_b, id_a) };
+    let (first, second) = if id_a <= id_b {
+        (id_a, id_b)
+    } else {
+        (id_b, id_a)
+    };
     let mut h = Sha256::new();
     h.update(b"nocturne-safety-v1");
     h.update(first.as_bytes());
@@ -625,7 +735,7 @@ pub fn encrypt_to_prekey(
     let mut rng = OsRng;
 
     // 1) Classical half: ephemeral X25519.
-    let ephemeral_secret = StaticSecret::random_from_rng(&mut rng);
+    let ephemeral_secret = StaticSecret::random_from_rng(rng);
     let ephemeral_pub = XPublicKey::from(&ephemeral_secret);
     let recipient_x_pub = XPublicKey::from(unb64_array::<32>(&prekey.x25519_public_key)?);
     let x_shared = ephemeral_secret.diffie_hellman(&recipient_x_pub);
@@ -641,8 +751,9 @@ pub fn encrypt_to_prekey(
     }
     kem_encoded.copy_from_slice(&kem_pub_bytes);
     let kem_ek = MlKemEk::from_bytes(&kem_encoded);
-    let (kem_ciphertext, kem_shared) =
-        kem_ek.encapsulate(&mut rng).map_err(|_| Error::InvalidKey)?;
+    let (kem_ciphertext, kem_shared) = kem_ek
+        .encapsulate(&mut rng)
+        .map_err(|_| Error::InvalidKey)?;
     let kem_ciphertext_bytes: Vec<u8> = kem_ciphertext.iter().copied().collect();
 
     // 3) Mix both secrets, then encrypt with ChaCha20-Poly1305.
@@ -729,9 +840,7 @@ pub fn decrypt_with_prekey_authenticated(
     }
 
     // 1) Classical half.
-    let ephemeral_pub = XPublicKey::from(unb64_array::<32>(
-        &envelope.ephemeral_x25519_public_key,
-    )?);
+    let ephemeral_pub = XPublicKey::from(unb64_array::<32>(&envelope.ephemeral_x25519_public_key)?);
     let x_shared = prekey.x_secret.diffie_hellman(&ephemeral_pub);
     if !x_shared.was_contributory() {
         return Err(Error::InvalidKey);
@@ -805,15 +914,12 @@ pub fn decrypt_with_prekey_authenticated(
 
 // ---------------------------------------------------------------- tests
 
-
 /// Disappearing-message expiry predicate, shared by the UI sweep,
 /// load-time filter and history restore so they can never drift.
 /// Prospective only: messages sent before the timer was set
 /// (`ts < timer_set_at_ms`) never expire under that timer.
 pub fn message_expired(ts_ms: f64, timer_set_at_ms: f64, timer_secs: u64, now_ms: f64) -> bool {
-    timer_secs > 0
-        && ts_ms >= timer_set_at_ms
-        && ts_ms + (timer_secs as f64) * 1000.0 <= now_ms
+    timer_secs > 0 && ts_ms >= timer_set_at_ms && ts_ms + (timer_secs as f64) * 1000.0 <= now_ms
 }
 
 /// Expiry instant for a disappearing message whose timer starts
@@ -862,6 +968,49 @@ mod tests {
         let bundle = alice.public_bundle();
         assert!(bundle.identity_id.starts_with("nocturne-"));
         bundle.verify().expect("own bundle must verify");
+    }
+
+    #[test]
+    fn relay_request_signature_binds_method_path_time_and_body() {
+        let alice = Identity::generate("Alice");
+        let bundle = alice.public_bundle();
+        let body = br#"{"blob":"x"}"#;
+        let sig = alice.sign_relay_request("POST", "/v1/history/abc", 1_700_000_000, body);
+        assert!(verify_relay_request(
+            &bundle,
+            "POST",
+            "/v1/history/abc",
+            1_700_000_000,
+            body,
+            &sig
+        )
+        .is_ok());
+        // Different body, path, method or timestamp must not verify.
+        for (m, path, ts, b) in [
+            (
+                "POST",
+                "/v1/history/abc",
+                1_700_000_000,
+                &b"{\"blob\":\"y\"}"[..],
+            ),
+            ("POST", "/v1/history/other", 1_700_000_000, &body[..]),
+            ("GET", "/v1/history/abc", 1_700_000_000, &body[..]),
+            ("POST", "/v1/history/abc", 1_700_000_001, &body[..]),
+        ] {
+            assert!(verify_relay_request(&bundle, m, path, ts, b, &sig).is_err());
+        }
+        // Another identity's signature must not verify for Alice.
+        let mallory = Identity::generate("Mallory");
+        let forged = mallory.sign_relay_request("POST", "/v1/history/abc", 1_700_000_000, body);
+        assert!(verify_relay_request(
+            &bundle,
+            "POST",
+            "/v1/history/abc",
+            1_700_000_000,
+            body,
+            &forged
+        )
+        .is_err());
     }
 
     #[test]
@@ -927,8 +1076,7 @@ mod tests {
         let alice = Identity::generate("Alice");
         let bob = Identity::generate("Bob");
         let (secret, public) = bob.generate_prekey();
-        let envelope =
-            encrypt_to_prekey(&alice, &bob.public_bundle(), &public, "hi").unwrap();
+        let envelope = encrypt_to_prekey(&alice, &bob.public_bundle(), &public, "hi").unwrap();
         assert_eq!(envelope.version, 2);
         // Short message padded to a bucket: ciphertext well above the
         // raw payload size, and two different short texts land in the
@@ -965,9 +1113,7 @@ mod tests {
         assert_ne!(sender.identity_id, alice.id());
         // Direct transcript check: Alice's key cannot have produced a
         // signature over a transcript naming Mallory, and vice versa.
-        let transcript = message_transcript(
-            &alice.id(), &bob.id(), "p", "e", "k", "n", "trust me",
-        );
+        let transcript = message_transcript(&alice.id(), &bob.id(), "p", "e", "k", "n", "trust me");
         let forged = mallory.signing_key.sign(&transcript);
         assert!(alice
             .signing_key
@@ -980,7 +1126,7 @@ mod tests {
         // with Mallory's key. Decryption must reject it.
         let (secret2, public2) = bob.generate_prekey();
         let mut rng = OsRng;
-        let eph_secret = StaticSecret::random_from_rng(&mut rng);
+        let eph_secret = StaticSecret::random_from_rng(rng);
         let eph_pub = XPublicKey::from(&eph_secret);
         let bob_x = XPublicKey::from(unb64_array::<32>(&public2.x25519_public_key).unwrap());
         let x_shared = eph_secret.diffie_hellman(&bob_x);
@@ -992,15 +1138,23 @@ mod tests {
             .unwrap();
         let kem_ct_bytes: Vec<u8> = kem_ct.iter().copied().collect();
         let key = derive_message_key(
-            x_shared.as_bytes(), &kem_shared, eph_pub.as_bytes(),
-            &kem_ct_bytes, &bob.id(), &public2.prekey_id,
+            x_shared.as_bytes(),
+            &kem_shared,
+            eph_pub.as_bytes(),
+            &kem_ct_bytes,
+            &bob.id(),
+            &public2.prekey_id,
         );
         let mut nonce_bytes = [0u8; 12];
         rng.fill_bytes(&mut nonce_bytes);
         let transcript2 = message_transcript(
-            &alice.id(), &bob.id(), &public2.prekey_id,
-            &b64(eph_pub.as_bytes()), &b64(&kem_ct_bytes),
-            &b64(&nonce_bytes), "send money",
+            &alice.id(),
+            &bob.id(),
+            &public2.prekey_id,
+            &b64(eph_pub.as_bytes()),
+            &b64(&kem_ct_bytes),
+            &b64(&nonce_bytes),
+            "send money",
         );
         let forged_sig = b64(mallory.signing_key.sign(&transcript2).to_bytes().as_slice());
         let plaintext = pad_to_bucket(&Plaintext {
@@ -1015,7 +1169,10 @@ mod tests {
         let ciphertext = cipher
             .encrypt(
                 Nonce::from_slice(&nonce_bytes),
-                Payload { msg: &plaintext, aad: aad.as_bytes() },
+                Payload {
+                    msg: &plaintext,
+                    aad: aad.as_bytes(),
+                },
             )
             .unwrap();
         let forged_envelope = Envelope {
@@ -1028,8 +1185,7 @@ mod tests {
             ciphertext: b64(&ciphertext),
         };
         assert_eq!(
-            decrypt_with_prekey_authenticated(&bob.id(), secret2, &forged_envelope)
-                .unwrap_err(),
+            decrypt_with_prekey_authenticated(&bob.id(), secret2, &forged_envelope).unwrap_err(),
             Error::InvalidSignature
         );
     }
@@ -1043,10 +1199,15 @@ mod tests {
         let mut envelope =
             encrypt_to_prekey(&alice, &bob.public_bundle(), &public, "secret").unwrap();
         // Wrong recipient id.
-        assert!(decrypt_with_prekey(&carol.id(), {
-            let (s2, _p2) = bob.generate_prekey();
-            s2
-        }, &envelope).is_err());
+        assert!(decrypt_with_prekey(
+            &carol.id(),
+            {
+                let (s2, _p2) = bob.generate_prekey();
+                s2
+            },
+            &envelope
+        )
+        .is_err());
         // Tampered nonce.
         let orig_nonce = envelope.nonce.clone();
         let mut nb = unb64(&envelope.nonce).unwrap();
@@ -1060,9 +1221,15 @@ mod tests {
     fn safety_number_is_symmetric() {
         let a = Identity::generate("A");
         let b = Identity::generate("B");
-        assert_eq!(safety_number(&a.id(), &b.id()), safety_number(&b.id(), &a.id()));
+        assert_eq!(
+            safety_number(&a.id(), &b.id()),
+            safety_number(&b.id(), &a.id())
+        );
         assert_eq!(safety_number(&a.id(), &b.id()).split(' ').count(), 12);
-        assert_ne!(safety_number(&a.id(), &b.id()), safety_number(&a.id(), &a.id()));
+        assert_ne!(
+            safety_number(&a.id(), &b.id()),
+            safety_number(&a.id(), &a.id())
+        );
     }
 
     #[test]
@@ -1074,7 +1241,9 @@ mod tests {
         // Legacy v1 blob still decrypts.
         let cipher = ChaCha20Poly1305::new(Key::from_slice(&alice.history_key()));
         let nonce = [7u8; 12];
-        let ct = cipher.encrypt(Nonce::from_slice(&nonce), b"old".as_slice()).unwrap();
+        let ct = cipher
+            .encrypt(Nonce::from_slice(&nonce), b"old".as_slice())
+            .unwrap();
         let legacy = format!("{}.{}", b64(&nonce), b64(&ct));
         assert_eq!(alice.decrypt_history(&legacy).unwrap(), "old");
         // Another identity cannot read it.
@@ -1086,20 +1255,54 @@ mod tests {
     fn disappearing_expiry() {
         let set_at = 1_000_000.0;
         // Sent after timer set, 5-min timer: alive at 4:59, gone at 5:00.
-        assert!(!message_expired(set_at + 1000.0, set_at, 300, set_at + 1000.0 + 299_000.0));
-        assert!(message_expired(set_at + 1000.0, set_at, 300, set_at + 1000.0 + 300_000.0));
+        assert!(!message_expired(
+            set_at + 1000.0,
+            set_at,
+            300,
+            set_at + 1000.0 + 299_000.0
+        ));
+        assert!(message_expired(
+            set_at + 1000.0,
+            set_at,
+            300,
+            set_at + 1000.0 + 300_000.0
+        ));
         // Sent before timer was set: prospective only, never expires.
-        assert!(!message_expired(set_at - 1000.0, set_at, 300, set_at + 10_000_000.0));
+        assert!(!message_expired(
+            set_at - 1000.0,
+            set_at,
+            300,
+            set_at + 10_000_000.0
+        ));
         // Timer off: never expires.
-        assert!(!message_expired(set_at + 1000.0, set_at, 0, set_at + 10_000_000.0));
+        assert!(!message_expired(
+            set_at + 1000.0,
+            set_at,
+            0,
+            set_at + 10_000_000.0
+        ));
         // Default timer (set_at = 0): expires from send time.
         assert!(message_expired(5000.0, 0.0, 300, 305_000.0));
         // EVERY timer option (v25 audit): alive 1s before, gone at.
         for secs in [300u64, 3600, 86400, 604800] {
             let sent = set_at + 1000.0;
-            assert!(!message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0 - 1000.0), "{secs} early");
-            assert!(message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0), "{secs} at");
-            assert!(message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0 + 86_400_000.0), "{secs} late/reopen");
+            assert!(
+                !message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0 - 1000.0),
+                "{secs} early"
+            );
+            assert!(
+                message_expired(sent, set_at, secs, sent + secs as f64 * 1000.0),
+                "{secs} at"
+            );
+            assert!(
+                message_expired(
+                    sent,
+                    set_at,
+                    secs,
+                    sent + secs as f64 * 1000.0 + 86_400_000.0
+                ),
+                "{secs} late/reopen"
+            );
         }
     }
 
@@ -1117,20 +1320,64 @@ mod tests {
             let seen = sent + 86_400_000.0;
             let expire_at = seen_expire_at(seen, secs);
             assert_eq!(expire_at, seen + secs as f64 * 1000.0);
-            assert!(!disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at - 1000.0), "{secs} seen early");
-            assert!(disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at), "{secs} seen at");
+            assert!(
+                !disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at - 1000.0),
+                "{secs} seen early"
+            );
+            assert!(
+                disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at),
+                "{secs} seen at"
+            );
             // Still gone after app closed/reopened past expiry.
-            assert!(disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at + 86_400_000.0), "{secs} reopen");
+            assert!(
+                disappearing_expired(expire_at, secs, sent, 0.0, secs, expire_at + 86_400_000.0),
+                "{secs} reopen"
+            );
         }
         // No timer: seen stamp is 0, never expires.
         assert_eq!(seen_expire_at(sent, 0), 0.0);
-        assert!(!disappearing_expired(0.0, 0, sent, 0.0, 0, sent + 10_000_000.0));
+        assert!(!disappearing_expired(
+            0.0,
+            0,
+            sent,
+            0.0,
+            0,
+            sent + 10_000_000.0
+        ));
         // Legacy message with send-stamped expire_at keeps it.
         let legacy_expire = sent + 300_000.0;
-        assert!(!disappearing_expired(legacy_expire, 0, sent, 0.0, 300, legacy_expire - 1.0));
-        assert!(disappearing_expired(legacy_expire, 0, sent, 0.0, 300, legacy_expire));
+        assert!(!disappearing_expired(
+            legacy_expire,
+            0,
+            sent,
+            0.0,
+            300,
+            legacy_expire - 1.0
+        ));
+        assert!(disappearing_expired(
+            legacy_expire,
+            0,
+            sent,
+            0.0,
+            300,
+            legacy_expire
+        ));
         // Legacy message with nothing recorded: old send-based rule.
-        assert!(disappearing_expired(0.0, 0, sent, 0.0, 300, sent + 300_000.0));
-        assert!(!disappearing_expired(0.0, 0, sent, sent + 1.0, 300, sent + 10_000_000.0));
+        assert!(disappearing_expired(
+            0.0,
+            0,
+            sent,
+            0.0,
+            300,
+            sent + 300_000.0
+        ));
+        assert!(!disappearing_expired(
+            0.0,
+            0,
+            sent,
+            sent + 1.0,
+            300,
+            sent + 10_000_000.0
+        ));
     }
 }

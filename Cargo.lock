@@ -2289,7 +2289,9 @@ name = "nocturne-relay"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "futures-util",
+ "nocturne-core",
  "reqwest",
  "rustls",
  "serde",

@@ -17,12 +17,14 @@ fn main() {
             let name = args.get(1).map(String::as_str).unwrap_or("Anonymous");
             let identity = Identity::generate(name);
             println!("New Nocturne identity for {name} — created locally, no registration.");
-            println!("Your ID (share this as a QR code / invite):\n  {}\n", identity.id());
+            println!(
+                "Your ID (share this as a QR code / invite):\n  {}\n",
+                identity.id()
+            );
             println!("Public bundle (safe to publish to a relay):");
             println!(
                 "{}",
-                serde_json::to_string_pretty(&identity.public_bundle())
-                    .expect("bundle serializes")
+                serde_json::to_string_pretty(&identity.public_bundle()).expect("bundle serializes")
             );
             println!("\nPrivate keys stayed on this device and were not printed.");
         }
@@ -52,7 +54,10 @@ fn demo(message: &str) {
 
     // 2) Bob publishes a one-time prekey so Alice can reach him offline.
     let (bob_prekey_secret, bob_prekey_public) = bob.generate_prekey();
-    println!("Bob published one-time prekey: {}\n", bob_prekey_public.prekey_id);
+    println!(
+        "Bob published one-time prekey: {}\n",
+        bob_prekey_public.prekey_id
+    );
 
     // 3) Alice encrypts. Hybrid: X25519 + ML-KEM-768 -> HKDF -> ChaCha20-Poly1305.
     let envelope = encrypt_to_prekey(&alice, &bob.public_bundle(), &bob_prekey_public, message)

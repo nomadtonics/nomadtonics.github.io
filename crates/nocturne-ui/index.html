@@ -69,7 +69,11 @@ document.addEventListener('load',function(e){
 // so composer sits above the accessory pill, painted with the
 // chat wallpaper). No prediction, no transform. Updated on vv
 // resize AND scroll, rAF-coalesced; cleared on blur.
-var vvSettle=0,vvRaf=0;
+var vvSettle=0,vvRaf=0,kbMax=0;
+function editableFocused(){
+  var a=document.activeElement;
+  return !!(a&&(a.isContentEditable||a.tagName==='INPUT'||a.tagName==='TEXTAREA'));
+}
 function applyVv(){
   if(vvRaf)return;
   vvRaf=requestAnimationFrame(function(){
@@ -78,8 +82,19 @@ function applyVv(){
     if(!vv)return;
     var zoomed=vv.scale&&vv.scale>1.01;
     var kb=zoomed?0:Math.max(0,window.innerHeight-vv.height);
-    var top=zoomed?0:Math.min(Math.max(0,vv.offsetTop),kb); // pan only counts with keyboard shrink; else app pushed down with black above
-    document.documentElement.style.setProperty('--kb',kb+'px');
+    // --kb covers keyboard + accessory pill; composer bottom =
+    // --kb, fully above the pill. On close vv grows before the
+    // pill leaves, so hold the max inset until fully closed: the
+    // composer never descends into the pill mid-transition. If
+    // the keyboard was dismissed while still focused, blur so
+    // the accessory pill does not linger at the bottom.
+    if(editableFocused()){
+      if(kb>0){kbMax=Math.max(kbMax,kb);}
+      else if(kbMax>0){kbMax=0;var a=document.activeElement;if(a&&a.blur)a.blur();}
+    }else{kbMax=0;}
+    var eff=kb>0?Math.max(kb,kbMax):0;
+    var top=zoomed?0:Math.min(Math.max(0,vv.offsetTop),eff); // pan only counts with keyboard shrink; else app pushed down with black above
+    document.documentElement.style.setProperty('--kb',eff+'px');
     document.documentElement.style.setProperty('--vv-top',top+'px');
     clearTimeout(vvSettle);
     vvSettle=setTimeout(function(){
@@ -97,6 +112,7 @@ document.addEventListener('focusout',function(){
   setTimeout(function(){
     var ae=document.activeElement;
     if(!ae||!ae.closest||!ae.closest('[contenteditable="true"]')){
+      kbMax=0;
       document.documentElement.style.setProperty('--kb','0px');
       document.documentElement.style.setProperty('--vv-top','0px');
     }
@@ -122,7 +138,7 @@ function rect(sel){
 }
 function debugText(){
   var vv=window.visualViewport,lines=[];
-  lines.push('NOCTURNE DEBUG build v41 (tap to close)');
+  lines.push('NOCTURNE DEBUG build v42 (tap to close)');
   lines.push('standalone='+document.documentElement.classList.contains('is-standalone'));
   lines.push('inner='+window.innerWidth+'x'+window.innerHeight+' dpr='+window.devicePixelRatio);
   lines.push('docClient='+document.documentElement.clientWidth+'x'+document.documentElement.clientHeight);
