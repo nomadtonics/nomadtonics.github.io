@@ -101,7 +101,7 @@ function rect(sel){
 }
 function debugText(){
   var vv=window.visualViewport,lines=[];
-  lines.push('NOCTURNE DEBUG build v36 (tap to close)');
+  lines.push('NOCTURNE DEBUG build v37 (tap to close)');
   lines.push('standalone='+document.documentElement.classList.contains('is-standalone'));
   lines.push('inner='+window.innerWidth+'x'+window.innerHeight+' dpr='+window.devicePixelRatio);
   lines.push('docClient='+document.documentElement.clientWidth+'x'+document.documentElement.clientHeight);
@@ -162,6 +162,42 @@ document.addEventListener('error',function(e){
   if(!img.dataset.retried){img.dataset.retried='1';var u=img.src;img.src=u+(u.indexOf('?')>=0?'&':'?')+'r=1';}
   else{var cell=img.closest('.gif-cell,.sticker-cell');if(cell)cell.style.display='none';}
 },true);
+// Tray: default keyboard height, drag handle to resize with
+// snap points (260 / 340 / 520), drag well down closes.
+// Opening the tray scrolls messages to latest, like typing.
+(function(){
+  var startY=0,startH=340,dragging=false;
+  function trayH(){return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tray-h'))||340;}
+  document.addEventListener('pointerdown',function(e){
+    if(e.target&&e.target.closest&&e.target.closest('.tray-handle')){
+      dragging=true;startY=e.clientY;startH=trayH();e.preventDefault();
+    }
+  },true);
+  document.addEventListener('pointermove',function(e){
+    if(!dragging)return;
+    var h=Math.max(160,Math.min(window.innerHeight*0.85,startH+(startY-e.clientY)));
+    document.documentElement.style.setProperty('--tray-h',h+'px');
+  },true);
+  document.addEventListener('pointerup',function(e){
+    if(!dragging)return;dragging=false;
+    var h=trayH();
+    if(h<210){var c=document.querySelector('.tray-close');if(c)c.click();
+      document.documentElement.style.setProperty('--tray-h','340px');return;}
+    var snap=[260,340,520].reduce(function(a,b){return Math.abs(b-h)<Math.abs(a-h)?b:a;});
+    document.documentElement.style.setProperty('--tray-h',snap+'px');
+    pinForceSoon();
+  },true);
+  function pinForceSoon(){setTimeout(function(){window.__nocturnePinForce&&window.__nocturnePinForce();},60);}
+  try{
+    var tmo=new MutationObserver(function(muts){
+      for(var i=0;i<muts.length;i++)for(var j=0;j<muts[i].addedNodes.length;j++){
+        var n=muts[i].addedNodes[j];
+        if(n.nodeType===1&&n.classList&&n.classList.contains('tray')){pinForceSoon();return;}
+      }
+    });
+    tmo.observe(document.body,{childList:true,subtree:true});
+  }catch(_){}
+})();
 window.__nocturneToast=function(msg){try{var d=document.createElement('div');d.className='notice-toast';d.textContent=msg;document.body.appendChild(d);setTimeout(function(){d.remove();},4000);}catch(_){}};
 document.addEventListener('keydown',function(e){if(e.key==='Escape'){var b=document.querySelector('.msg-menu-backdrop')||document.querySelector('.sheet-backdrop');if(b)b.click();}});
 window.__nocturnePrompt=null;
@@ -209,8 +245,8 @@ if('serviceWorker' in navigator){
 </script>
 
 <script type="module">
-import init, * as bindings from '/rust/nocturne-ui-a2576b3df33e6126.js';
-const wasm = await init({ module_or_path: '/rust/nocturne-ui-a2576b3df33e6126_bg.wasm' });
+import init, * as bindings from '/rust/nocturne-ui-53bbbd0aafa286fc.js';
+const wasm = await init({ module_or_path: '/rust/nocturne-ui-53bbbd0aafa286fc_bg.wasm' });
 
 
 window.wasmBindings = bindings;
@@ -219,7 +255,7 @@ window.wasmBindings = bindings;
 dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
 
 </script>
-<link rel="stylesheet" href="/rust/style-40e964a19ac3db30.css"/>
-<link rel="modulepreload" href="/rust/nocturne-ui-a2576b3df33e6126.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-a2576b3df33e6126_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
+<link rel="stylesheet" href="/rust/style-da4f829054933f9a.css"/>
+<link rel="modulepreload" href="/rust/nocturne-ui-53bbbd0aafa286fc.js" crossorigin="anonymous"><link rel="preload" href="/rust/nocturne-ui-53bbbd0aafa286fc_bg.wasm" crossorigin="anonymous" as="fetch" type="application/wasm"></head>
 <body><div id="splash" style="position:fixed;inset:0;display:grid;place-items:center;background:#000;color:#f5f5f7;font-family:system-ui"><div style="text-align:center"><div style="font-size:64px">🌙</div><p>Nocturne</p><p style="color:#9aa3c7;font-size:13px">post-quantum encrypted…</p></div></div></body>
 </html>

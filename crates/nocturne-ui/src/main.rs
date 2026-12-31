@@ -1977,7 +1977,7 @@ fn App() -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v36 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v37 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">
@@ -2184,27 +2184,30 @@ fn App() -> impl IntoView {
                                 let sn = safety_number(&my_id, &c.bundle.identity_id);
                                 let verified = c.verified;
                                 view! {
-                                <p class="sub">"Safety number — compare with them in person or on a trusted call. If it matches on both phones, no one is in the middle."</p>
-                                <p class="mono" style="font-size:15px;line-height:1.7">{sn}</p>
-                                <p class="mono">"Fingerprint: " {c.bundle.identity_id.clone()}</p>
-                                <button class="ghost" style="width:100%" on:click=move |_| {
+                                <div class="group-label">"Safety number"</div>
+                                <div class="card info-card">
+                                <p class="sub">"Compare with them in person or on a trusted call. If it matches on both phones, no one is in the middle."</p>
+                                <div class="safety-grid">{sn.split_whitespace().map(|g| view!{<span>{g.to_string()}</span>}).collect_view()}</div>
+                                <p class="fingerprint">"Fingerprint: " {c.bundle.identity_id.clone()}</p>
+                                </div>
+                                <div class="card options"><button class="option-row" on:click=move |_| {
                                     set_contacts.update(|list| {
                                         if let Some(cc) = list.get_mut(active.get_untracked()) { cc.verified = !cc.verified; }
                                         save_contacts(list);
                                     });
-                                }>{if verified { "✓ Verified — tap to unmark" } else { "Mark as verified" }}</button>
+                                }><span class="option-icon">"🛡️"</span><span class="row-label">{if verified { "Verified — tap to unmark" } else { "Mark as verified" }}</span>{verified.then(|| view!{<span class="row-check">"✓"</span>})}</button></div>
                             }})}
-                            <button class="ghost" style="width:100%" on:click=move |_| {
+                            <div class="card options"><button class="option-row" on:click=move |_| {
                                 set_show_options.set(false);
                                 set_show_chat_search.set(true);
                                 let _ = js_sys::eval("setTimeout(()=>{var e=document.getElementById('chat-search-input');if(e)e.focus();},60);");
-                            }>"🔎 Search in chat"</button>
-                            <label class="sub">"Chat wallpaper"</label>
-                            <div style="display:flex;gap:8px;flex-wrap:wrap">
+                            }><span class="option-icon">"🔎"</span><span class="row-label">"Search in chat"</span><span class="chev">"›"</span></button></div>
+                            <div class="group-label">"Chat wallpaper"</div>
+                            <div class="wallpaper-grid">
                                 {[("","Default"),("midnight","Midnight"),("violet","Violet"),("forest","Forest"),("ember","Ember"),("ocean","Ocean")].iter().map(|(key,label)| {
                                     let key = key.to_string();
                                     let key2 = key.clone();
-                                    view! { <button class="ghost wallpaper-swatch" data-wp=key.clone()
+                                    view! { <button class="wallpaper-swatch" data-wp=key.clone()
                                         class:on=move || contacts.get().get(active.get()).map(|c| c.wallpaper == key2).unwrap_or(false)
                                         on:click=move |_| {
                                             let k = key.clone();
@@ -2215,18 +2218,18 @@ fn App() -> impl IntoView {
                                         }>{*label}</button> }
                                 }).collect_view()}
                             </div>
-                            <button class="ghost" style="width:100%" on:click=move |_| {
+                            <div class="card options"><button class="option-row danger-row" on:click=move |_| {
                                 set_contacts.update(|list| {
                                     if let Some(c) = list.get_mut(active.get_untracked()) { c.messages.clear(); }
                                     save_contacts(list);
                                 });
                                 set_show_options.set(false);
-                            }>"Clear messages"</button>
-                            <label class="sub">"⏳ Disappearing messages"</label>
-                            <div style="display:flex;gap:6px;flex-wrap:wrap">
+                            }><span class="row-label">"Clear messages"</span></button></div>
+                            <div class="group-label">"⏳ Disappearing messages"</div>
+                            <div class="card options">
                                 {[(0u64,"Off"),(300,"5 min"),(3600,"1 hour"),(86400,"1 day"),(604800,"1 week")].iter().map(|(secs,label)| {
                                     let secs = *secs;
-                                    view! { <button class="ghost" class:on=move || contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0) == secs
+                                    view! { <button class="option-row"
                                         on:click=move |_| {
                                             let from = now_ms();
                                             let target = contacts.get_untracked().get(active.get_untracked()).cloned();
@@ -2260,14 +2263,14 @@ fn App() -> impl IntoView {
                                         }><span class="row-label">{*label}</span>{move || (contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0) == secs).then(|| view!{<span class="row-check">"✓"</span>})}</button> }
                                 }).collect_view()}
                             </div>
-                            <button class="ghost" style="width:100%" class:hidden=move || contacts.get().get(active.get()).map(|c| c.note_to_self).unwrap_or(false) on:click=move |_| {
+                            <div class="card options"><button class="option-row" class:hidden=move || contacts.get().get(active.get()).map(|c| c.note_to_self).unwrap_or(false) on:click=move |_| {
                                 set_contacts.update(|list| {
                                     if let Some(c) = list.get_mut(active.get_untracked()) { c.blocked = !c.blocked; }
                                     save_contacts(list);
                                 });
                                 set_show_options.set(false);
-                            }>"Block / unblock"</button>
-                            <button class="ghost" style="width:100%;color:#ff7b7b" on:click=move |_| {
+                            }><span class="row-label">"Block / unblock"</span></button>
+                            <button class="option-row danger-row" on:click=move |_| {
                                 set_contacts.update(|list| {
                                     let i = active.get_untracked();
                                     if i < list.len() { list.remove(i); }
@@ -2275,7 +2278,7 @@ fn App() -> impl IntoView {
                                 });
                                 set_show_options.set(false);
                                 set_in_chat.set(false);
-                            }>"Delete chat"</button>
+                            }><span class="row-label">"Delete chat"</span></button></div>
                         </div>
                     </div>
                 }
