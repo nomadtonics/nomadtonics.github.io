@@ -100,6 +100,12 @@ pub(crate) static DB_WRITER: std::sync::OnceLock<tokio::sync::watch::Sender<Opti
 pub(crate) static PERSISTENCE_MODE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 pub(crate) static DB_LAST_WRITE_OK: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// Set once the stored snapshot has been read (or confirmed absent).
+/// Until then persist() must NOT write to Postgres: a transient load
+/// failure at boot once started the relay empty and the first client
+/// mutation overwrote the good stored state (1 Jan 2027, v54).
+pub(crate) static DB_LOAD_OK: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn persist(inner: &Inner) {
     let Some(json) = snapshot_json(inner) else {
@@ -108,6 +114,9 @@ pub(crate) fn persist(inner: &Inner) {
     // Local file is always written too: it is the dev fallback and a
     // same-instance safety net if a database write fails.
     let _ = std::fs::write(state_file(), &json);
+    if !DB_LOAD_OK.load(std::sync::atomic::Ordering::Relaxed) {
+        return; // never overwrite stored state we failed to read
+    }
     if let Some(tx) = DB_WRITER.get() {
         // Watch channel keeps only the newest snapshot: a slow writer
         // can never accumulate an unbounded queue of full-state copies.
@@ -174,6 +183,24 @@ pub(crate) const DB_UPSERT: &str = "INSERT INTO nocturne_relay_state (id, state)
     ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, updated_at = now()";
 
 pub(crate) async fn database_load(url: &str) -> Option<Persisted> {
+    for attempt in 0..6 {
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(2 * attempt)).await;
+        }
+        let loaded = database_load_once(url).await;
+        if DB_LOAD_OK.load(std::sync::atomic::Ordering::Relaxed) {
+            return loaded;
+        }
+        eprintln!(
+            "nocturne-relay: database load attempt {} failed, retrying",
+            attempt + 1
+        );
+    }
+    eprintln!("nocturne-relay: database load failed after retries; DB writes disabled this boot");
+    None
+}
+
+async fn database_load_once(url: &str) -> Option<Persisted> {
     let client = match connect_database(url).await {
         Ok(c) => c,
         Err(e) => {
@@ -196,6 +223,7 @@ pub(crate) async fn database_load(url: &str) -> Option<Persisted> {
             match serde_json::from_str::<Persisted>(&raw) {
                 Ok(saved) => {
                     DB_LAST_WRITE_OK.store(true, std::sync::atomic::Ordering::Relaxed);
+                    DB_LOAD_OK.store(true, std::sync::atomic::Ordering::Relaxed);
                     Some(saved)
                 }
                 Err(e) => {
@@ -204,7 +232,10 @@ pub(crate) async fn database_load(url: &str) -> Option<Persisted> {
                 }
             }
         }
-        Ok(None) => None,
+        Ok(None) => {
+            DB_LOAD_OK.store(true, std::sync::atomic::Ordering::Relaxed);
+            None
+        }
         Err(e) => {
             eprintln!("nocturne-relay: could not read database state ({e})");
             None

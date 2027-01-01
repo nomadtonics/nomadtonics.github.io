@@ -6,7 +6,7 @@
 // local map of opaque per-contact push tokens -> {name, chatId}
 // into IndexedDB on this device only. A push payload carries just
 // the token (+ message id); this worker resolves the name locally.
-const CACHE = 'nocturne-v54-20270101';
+const CACHE = 'nocturne-v55-20270101';
 const DB_NAME = 'nocturne-push';
 const STORE = 'kv';
 

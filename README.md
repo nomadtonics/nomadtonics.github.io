@@ -3,7 +3,7 @@
 Privacy-first, post-quantum messaging. Pure Rust. No phone, no email,
 no accounts — a 24-word recovery phrase is the only login.
 
-**Live:** https://nocturne-hv4p.onrender.com/ (build v54)
+**Live:** https://nocturne-hv4p.onrender.com/ (build v55)
 
 ## Stack (right tool per layer)
 
