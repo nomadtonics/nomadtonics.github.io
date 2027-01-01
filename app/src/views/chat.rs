@@ -1,6 +1,6 @@
 //! Chat screen: header, search, messages, attach menu.
 
-use crate::components::EditField;
+use crate::components::{line_icon, EditField};
 use crate::context::Ui;
 use crate::views::composer::Composer;
 use crate::views::tray::Tray;
@@ -17,6 +17,7 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
     let Ui {
         my_name,
         contacts,
+        set_contacts,
         active,
         status,
         notice,
@@ -56,6 +57,9 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
         press_idx,
         set_press_idx,
         load_gifs_attach,
+        view_once_next,
+        set_view_once_next,
+        identity_secret,
         ..
     } = ui;
     view! {
@@ -90,7 +94,7 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                                 if status.get().contains("reconnecting") { return "● reconnecting…".to_string(); }
                                 if contacts.get().get(active.get()).map(|c| c.typing_until > now_ms()).unwrap_or(false) { return "typing…".to_string(); }
                                 let secs = contacts.get().get(active.get()).map(|c| c.disappear_secs).unwrap_or(0);
-                                if secs > 0 { format!("🔒 · ⏳ {}", timer_label(secs)) } else { "🔒 encrypted".to_string() }
+                                if secs > 0 { format!("Encrypted · {}", timer_label(secs)) } else { "Encrypted".to_string() }
                             }}</span>
                         </span>
                     </button>
@@ -100,7 +104,7 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                     </button>
                 </div>
                 {move || contacts.get().is_empty().then(|| view! {
-                        <div class="empty"><div style="font-size:64px">"🌙"</div>
+                        <div class="empty"><div class="empty-icon gold big">{line_icon("moon")}</div>
                         <h2>"Nocturne"</h2>
                         <p>"Post-quantum encrypted. No phone, no email."<br/>"Select a chat, or tap ＋ to start one."</p></div>
                     })}
@@ -155,7 +159,7 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                                 contact.bundle.display_name.clone()
                             };
                             let reaction = m.reaction.clone();
-                            let ticks = if !m.mine { "" } else if m.failed { " ⚠" } else if m.pending { " 🕐" } else if m.seen > 0.0 || m.delivered > 0.0 { " ✓✓" } else { " ✓" };
+                            let ticks = if !m.mine { "" } else if m.failed { " !" } else if m.pending { " …" } else if m.seen > 0.0 || m.delivered > 0.0 { " ✓✓" } else { " ✓" };
                             let tick_class = if m.seen > 0.0 { "t seen" } else { "t" };
                             view! {
                             {show_day.then(|| view! { <div class="date-sep"><span>{day}</span></div> })}
@@ -227,15 +231,61 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                                 }>{quote}</div> })}
                                 {(!sender_label.is_empty()).then(|| view! { <div class="sender-label">{sender_label}</div> })}
                                 <div class="msg-body">
-                                {match media_payload(&m.text) {
-                                    Some(("audio", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<span class="voice-msg"><span>"🎙"</span><audio controls=true preload="metadata" src=src.to_string()></audio></span></span> }.into_any(),
-                                    Some(("image", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="msg-img" src=src.to_string() alt="Photo" /></span> }.into_any(),
-                                    Some(("sticker", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="sticker-img" src=src.to_string() alt="Sticker" /></span> }.into_any(),
-                                    Some(("gif", src, fwd)) => view! { <span class="msg-content gif-wrap">{fwd.then(|| view! { <span class="sub">"↪ Forwarded"<br/></span> })}<img class="gif-img" src=src.to_string() alt="GIF" /><span class="gif-badge">"GIF"</span></span> }.into_any(),
-                                    Some(_) => view! { <span class="msg-content">"📎 Attachment"</span> }.into_any(),
+                                {if m.view_once {
+                                    let viewed = m.viewed;
+                                    let mine = m.mine;
+                                    let src = media_payload(&m.text).map(|(_, src, _)| src.to_string()).unwrap_or_default();
+                                    let mid = m.id.clone();
+                                    let bundle = contact.bundle.clone();
+                                    let is_group = contact.group_name.is_some();
+                                    let secret_json = identity_secret.clone();
+                                    let (viewing, set_viewing) = signal(false);
+                                    view! { <span class="msg-content">
+                                        {viewing.get().then(|| view! {
+                                            <span class="vo-overlay">
+                                                <img src=src.clone() alt="View once media" />
+                                                <button class="vo-close" aria-label="Close view once media" on:click=move |_| {
+                                                    set_viewing.set(false);
+                                                    // Wipe media from this copy for good.
+                                                    set_contacts.update(|list| {
+                                                        if let Some(c) = list.get_mut(active.get_untracked()) {
+                                                            if let Some(mm) = c.messages.get_mut(idx) {
+                                                                mm.text = String::new();
+                                                                mm.viewed = true;
+                                                            }
+                                                        }
+                                                        save_contacts(list);
+                                                    });
+                                                    if !is_group && !mid.is_empty() {
+                                                        let secret_json = secret_json.clone();
+                                                        let bundle = bundle.clone();
+                                                        let payload = serde_json::json!({"receipt": {"mid": mid, "kind": "view_once"}}).to_string();
+                                                        spawn_local(async move {
+                                                            if let Ok(id) = nocturne_coreclient::Identity::import_secret(&secret_json) {
+                                                                send_one(&id, &bundle, &payload).await;
+                                                            }
+                                                        });
+                                                    }
+                                                }>{line_icon("x")}</button>
+                                            </span>
+                                        })}
+                                        {if viewed {
+                                            view! { <span class="vo-label">{line_icon("eye-off")}<span>{if mine { "Viewed" } else { "Photo viewed" }}</span></span> }.into_any()
+                                        } else if mine {
+                                            view! { <span class="vo-label">{line_icon("eye")}<span>"View once photo"</span></span> }.into_any()
+                                        } else {
+                                            view! { <button class="vo-open" on:click=move |_| set_viewing.set(true)>{line_icon("eye")}<span>"View once photo"</span></button> }.into_any()
+                                        }}
+                                    </span> }.into_any()
+                                } else { match media_payload(&m.text) {
+                                    Some(("audio", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"Forwarded"<br/></span> })}<span class="voice-msg"><span class="voice-ic">{line_icon("mic")}</span><audio controls=true preload="metadata" src=src.to_string()></audio></span></span> }.into_any(),
+                                    Some(("image", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"Forwarded"<br/></span> })}<img class="msg-img" src=src.to_string() alt="Photo" /></span> }.into_any(),
+                                    Some(("sticker", src, fwd)) => view! { <span class="msg-content">{fwd.then(|| view! { <span class="sub">"Forwarded"<br/></span> })}<img class="sticker-img" src=src.to_string() alt="Sticker" /></span> }.into_any(),
+                                    Some(("gif", src, fwd)) => view! { <span class="msg-content gif-wrap">{fwd.then(|| view! { <span class="sub">"Forwarded"<br/></span> })}<img class="gif-img" src=src.to_string() alt="GIF" /><span class="gif-badge">"GIF"</span></span> }.into_any(),
+                                    Some(_) => view! { <span class="msg-content vo-label">{line_icon("attach")}<span>"Attachment"</span></span> }.into_any(),
                                     None => view! { <span class="msg-content">{preview_text(&m.text)}</span> }.into_any(),
-                                }}
-                                <span class=tick_class>{fmt_time(m.ts)}{ticks}" 🔒"</span>
+                                } }}
+                                <span class=tick_class>{if m.edited { "Edited · " } else { "" }}{fmt_time(m.ts)}{ticks}</span>
                                 </div>
                                 {(!reaction.is_empty()).then(|| view! { <span class="reaction">{reaction}</span> })}
                             </div>
@@ -249,10 +299,10 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                 {move || show_attach.get().then(|| view! {
                     <div class="attach-menu">
                         <button class="attach-row" on:click=move |_| { set_show_attach.set(false); pick_photo(true); }>
-                            <span class="attach-icon">"📷"</span>"Camera"
+                            <span class="attach-icon">{line_icon("camera")}</span>"Camera"
                         </button>
                         <button class="attach-row" on:click=move |_| { set_show_attach.set(false); pick_photo(false); }>
-                            <span class="attach-icon">"🖼️"</span>"Photos"
+                            <span class="attach-icon">{line_icon("photo")}</span>"Photos"
                         </button>
                         <button class="attach-row" on:click={
                             let load = load_gifs_attach;
@@ -265,8 +315,14 @@ pub(crate) fn ChatScreen(ui: Ui) -> impl IntoView {
                                 if !gif_loaded.get_untracked() { load.with_value(|f| f(String::new())); }
                             }
                         }>
-                            <span class="attach-icon">"🎞"</span>"GIF"
+                            <span class="attach-icon">{line_icon("gif")}</span>"GIF"
                         </button>
+                        <button class="attach-row" aria-pressed=move || view_once_next.get()
+                            on:click=move |_| set_view_once_next.update(|v| *v = !*v)>
+                            <span class="attach-icon">{line_icon("eye")}</span>"View once"
+                            {move || view_once_next.get().then(|| view! { <span class="row-check">"✓"</span> })}
+                        </button>
+                        <p class="sub attach-note">"View once applies to the next photo or GIF."</p>
                     </div>
                 })}
                 <Tray ui=tray_ui />

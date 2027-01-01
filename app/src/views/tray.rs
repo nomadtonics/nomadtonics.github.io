@@ -1,6 +1,6 @@
 //! WhatsApp-style sticker/GIF tray.
 
-use crate::components::EditField;
+use crate::components::{line_icon, EditField};
 use crate::context::Ui;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -125,7 +125,7 @@ pub(crate) fn Tray(ui: Ui) -> impl IntoView {
                         </div>
                         <div class="tray-searchrow">
                             <div class="tray-search">
-                                <span aria-hidden="true">"🔍"</span>
+                                <span class="tray-search-ic">{line_icon("search")}</span>
                                 <EditField value=tray_query set_value=set_tray_query
                                     placeholder="Search" autocap="none" on_change=on_search />
                             </div>
@@ -196,7 +196,7 @@ pub(crate) fn Tray(ui: Ui) -> impl IntoView {
                                 <div class="create-actions">
                                     <button class="tray-chip"
                                         on:pointerdown=move |ev| ev.prevent_default()
-                                        on:click=move |_| pick_sticker_photo()>"📷 From photo"</button>
+                                        on:click=move |_| pick_sticker_photo()>{line_icon("camera")}" From photo"</button>
                                     <button class="tray-chip"
                                         on:pointerdown=move |ev| ev.prevent_default()
                                         on:click={
@@ -300,7 +300,7 @@ pub(crate) fn Tray(ui: Ui) -> impl IntoView {
                                     } else {
                                         match view_name.as_str() {
                                             "recents" => "No recent stickers yet — send one and it lands here.".to_string(),
-                                            "favs" => "No favourites yet — tap ☆ on a sticker.".to_string(),
+                                            "favs" => "No favourites yet — tap the star on a sticker.".to_string(),
                                             _ => "No stickers of your own yet — create one.".to_string(),
                                         }
                                     };
@@ -338,7 +338,7 @@ pub(crate) fn Tray(ui: Ui) -> impl IntoView {
                                                                 }
                                                                 save_string_list("nocturne.rust.sticker.favs", list);
                                                             });
-                                                        }>{if is_fav { "★" } else { "☆" }}</button>
+                                                        }>{line_icon("star")}</button>
                                                 </div>
                                             }
                                         }).collect_view()}
@@ -393,7 +393,7 @@ pub(crate) fn Tray(ui: Ui) -> impl IntoView {
                                             <button class="create-tile"
                                                 on:pointerdown=move |ev| ev.prevent_default()
                                                 on:click=move |_| pick_gif()>
-                                                <span class="create-plus">"⬆"</span>
+                                                <span class="create-plus">{line_icon("upload")}</span>
                                                 <span>"Upload GIF"</span>
                                             </button>
                                         </div>
@@ -420,25 +420,25 @@ pub(crate) fn Tray(ui: Ui) -> impl IntoView {
                                             if !gsticker_loaded.get_untracked() {
                                                 load.with_value(|f| f(String::new()));
                                             }
-                                        }>"🎴"</button>
+                                        }>{line_icon("sticker")}</button>
                                     <button class="tray-nav" class:active=move || sticker_view.get() == "recents"
                                         aria-label="Recent stickers" title="Recents"
                                         on:pointerdown=move |ev| ev.prevent_default()
-                                        on:click=move |_| set_sticker_view.set("recents".into())>"🕐"</button>
+                                        on:click=move |_| set_sticker_view.set("recents".into())>{line_icon("clock")}</button>
                                     <button class="tray-nav" class:active=move || sticker_view.get() == "favs"
                                         aria-label="Favourite stickers" title="Favourites"
                                         on:pointerdown=move |ev| ev.prevent_default()
-                                        on:click=move |_| set_sticker_view.set("favs".into())>"☆"</button>
+                                        on:click=move |_| set_sticker_view.set("favs".into())>{line_icon("star")}</button>
                                     <button class="tray-nav" class:active=move || sticker_view.get() == "mine"
                                         aria-label="My stickers" title="My stickers"
                                         on:pointerdown=move |ev| ev.prevent_default()
-                                        on:click=move |_| set_sticker_view.set("mine".into())>"✎"</button>
+                                        on:click=move |_| set_sticker_view.set("mine".into())>{line_icon("edit")}</button>
                                 }.into_any()
                             } else {
                                 let load = load_gifs;
                                 view! {
-                                    {[("🕐", ""), ("😀", "haha"), ("❤️", "love"),
-                                      ("😢", "sad"), ("👍", "thanks"), ("🎉", "party")]
+                                    {[("clock", ""), ("star", "haha"), ("eye", "love"),
+                                      ("moon", "sad"), ("check", "thanks"), ("gif", "party")]
                                         .into_iter().map(|(icon, term)| {
                                             view! {
                                                 <button class="tray-nav" aria-label=term
@@ -449,12 +449,12 @@ pub(crate) fn Tray(ui: Ui) -> impl IntoView {
                                                         set_tray_chip.set(term.to_string());
                                                         set_tray_query.set(String::new());
                                                         load.with_value(|f| f(term.to_string()));
-                                                    }>{icon}</button>
+                                                    }>{line_icon(icon)}</button>
                                             }
                                         }).collect_view()}
                                     <button class="tray-nav" aria-label="Upload GIF" title="Upload GIF"
                                         on:pointerdown=move |ev| ev.prevent_default()
-                                        on:click=move |_| pick_gif()>"⬆"</button>
+                                        on:click=move |_| pick_gif()>{line_icon("upload")}</button>
                                 }.into_any()
                             }}
                         </div>

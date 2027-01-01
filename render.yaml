@@ -1,8 +1,17 @@
 services:
   - type: web
-    name: nocturne-relay
+    name: nocturne
     runtime: rust
     plan: free
+    region: oregon
     buildCommand: cargo build --release -p nocturne-relay
     startCommand: ./target/release/nocturne-relay
     healthCheckPath: /health
+    envVars:
+      # Values live only in Render environment settings — never in git.
+      - key: DATABASE_URL
+        sync: false
+      - key: GIPHY_API_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY_PEM
+        sync: false

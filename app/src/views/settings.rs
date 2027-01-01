@@ -252,7 +252,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                                             }
                                         }
                                     });
-                                    set_notice.set(if secs == 0 { "Default disappearing: off".into() } else { "Default disappearing on for all chats ⏳".into() });
+                                    set_notice.set(if secs == 0 { "Default disappearing: off".into() } else { "Default disappearing on for all chats".into() });
                                 }><span class="row-label">{*label}</span>{move || (default_timer.get() == secs).then(|| view!{<span class="row-check">"✓"</span>})}</button> }
                         }).collect_view()}
                     </div>
@@ -338,11 +338,11 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v53 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v54 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">
-                    <p class="sub">"Share your invite code, paste theirs via ＋. Groups include all contacts. Note to self never leaves this device."</p>
+                    <p class="sub">"Share your invite code, paste theirs via ＋. Pick group members in New message. Note to self never leaves this device."</p>
                     <p class="sub">"Save your 24 recovery words — they are the only way back in."</p>
                     </div>
                 </div>

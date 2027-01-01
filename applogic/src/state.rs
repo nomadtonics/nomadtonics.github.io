@@ -113,6 +113,19 @@ pub struct ChatMsg {
     /// alter its life. 0 = no timer / legacy.
     #[serde(default)]
     pub timer_secs: u64,
+    /// v54: message was edited after sending (Signal-style).
+    #[serde(default)]
+    pub edited: bool,
+    /// v54: view-once media — recipient sees it once, then the
+    /// media is wiped from their copy; sender copy shows Viewed.
+    #[serde(default)]
+    pub view_once: bool,
+    #[serde(default)]
+    pub viewed: bool,
+    /// Sender identity for received messages (group receipts /
+    /// view-once viewed go to the actual sender, not the anchor).
+    #[serde(default)]
+    pub sender_id: String,
 }
 
 pub fn new_msg_id() -> String {
@@ -251,14 +264,14 @@ pub fn media_payload(text: &str) -> Option<(&'static str, &str, bool)> {
 pub fn preview_text(text: &str) -> String {
     if let Some((kind, _, forwarded)) = media_payload(text) {
         let label = match kind {
-            "audio" => "🎙 Voice message",
-            "image" => "📷 Photo",
-            "sticker" => "🎴 Sticker",
-            "gif" => "🎞 GIF",
-            _ => "📎 Attachment",
+            "audio" => "Voice message",
+            "image" => "Photo",
+            "sticker" => "Sticker",
+            "gif" => "GIF",
+            _ => "Attachment",
         };
         return if forwarded {
-            format!("↪ Forwarded · {label}")
+            format!("Forwarded · {label}")
         } else {
             label.to_string()
         };
@@ -270,13 +283,13 @@ pub fn preview_text(text: &str) -> String {
     {
         let head = text[..i].trim_end();
         let label = if text[i..].starts_with("data:audio") {
-            "🎙 Voice message"
+            "Voice message"
         } else if text[i..].starts_with("data:image/gif") {
-            "🎞 GIF"
+            "GIF"
         } else if text[i..].starts_with("data:image") {
-            "📷 Photo"
+            "Photo"
         } else {
-            "📎 Attachment"
+            "Attachment"
         };
         return if head.is_empty() {
             label.to_string()
@@ -719,9 +732,23 @@ pub fn refresh_push_subscription(identity: &Identity) {
     let identity = Identity::import_secret(&identity.export_secret())
         .unwrap_or_else(|_| Identity::generate(""));
     spawn_local(async move {
-        if let Some(sub) = browser_push_subscription(false).await {
-            let path = format!("/v1/push/{}", identity.id());
-            let _ = signed_post(&identity, &path, &sub).await;
+        // Retry: relay may be cold-starting (Render free) or the
+        // VAPID key just rotated — a single silent failure used to
+        // leave push dead until the next cold open.
+        for attempt in 0..4 {
+            if attempt > 0 {
+                crate::incoming::sleep_ms(4000 * attempt).await;
+            }
+            if let Some(sub) = browser_push_subscription(false).await {
+                let path = format!("/v1/push/{}", identity.id());
+                if signed_post(&identity, &path, &sub)
+                    .await
+                    .map(|r| r.ok())
+                    .unwrap_or(false)
+                {
+                    return;
+                }
+            }
         }
     });
 }
@@ -802,7 +829,16 @@ pub async fn publish(identity: &Identity) -> Option<String> {
 }
 
 pub async fn upload_history(identity: &Identity) {
-    let contacts = load_contacts();
+    let mut contacts = load_contacts();
+    // View-once media never enters the history backup.
+    for c in contacts.iter_mut() {
+        for m in c.messages.iter_mut() {
+            if m.view_once {
+                m.text = String::new();
+                m.viewed = true;
+            }
+        }
+    }
     if contacts.is_empty() {
         return;
     }

@@ -6,7 +6,7 @@
 // local map of opaque per-contact push tokens -> {name, chatId}
 // into IndexedDB on this device only. A push payload carries just
 // the token (+ message id); this worker resolves the name locally.
-const CACHE = 'nocturne-v53-20261231';
+const CACHE = 'nocturne-v54-20270101';
 const DB_NAME = 'nocturne-push';
 const STORE = 'kv';
 
@@ -173,37 +173,3 @@ self.addEventListener('pushsubscriptionchange', (event) => {
   })());
 });
 
-self.addEventListener('notificationclick', e => {
-  e.notification.close();
-  const data = e.notification.data || {};
-  const url = data.url || '/';
-  e.waitUntil((async () => {
-    const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (wins.length) {
-      const client = wins[0];
-      await client.focus().catch(() => {});
-      client.postMessage({ type: 'nocturne-open-chat', chat: data.chat || '', msg: data.msg || '', kind: data.kind || 'chat', url });
-    } else {
-      await clients.openWindow(url);
-    }
-  })());
-});
-
-// If the push subscription rotates, re-register it with the relay
-// so notifications do not silently stop.
-self.addEventListener('pushsubscriptionchange', e => {
-  e.waitUntil((async () => {
-    try {
-      const sub = e.newSubscription || await self.registration.pushManager.subscribe(
-        e.oldSubscription ? e.oldSubscription.options : { userVisibleOnly: true });
-      const identityId = await idbGet('identityId');
-      if (identityId && sub) {
-        await fetch('/v1/push/' + encodeURIComponent(identityId), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(sub),
-        });
-      }
-    } catch (_) {}
-  })());
-});

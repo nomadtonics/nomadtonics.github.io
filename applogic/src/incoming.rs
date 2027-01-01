@@ -150,7 +150,9 @@ pub fn handle_incoming(
                     for c in list.iter_mut() {
                         for m in c.messages.iter_mut() {
                             if m.id == mid && !mid.is_empty() {
-                                if kind == "seen" {
+                                if kind == "view_once" {
+                                    m.viewed = true;
+                                } else if kind == "seen" {
                                     if m.seen == 0.0 {
                                         m.seen = now_ms();
                                     }
@@ -252,6 +254,53 @@ pub fn handle_incoming(
                 });
                 return;
             }
+            if let Some(r) = v.get("edit") {
+                // v54: only the original sender may edit — apply
+                // solely to their (not-mine) message in their chat.
+                let mid = r
+                    .get("mid")
+                    .and_then(|t| t.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let new_text = r
+                    .get("text")
+                    .and_then(|t| t.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let gname = r
+                    .get("group")
+                    .and_then(|t| t.as_str())
+                    .unwrap_or_default()
+                    .to_string();
+                let sid = sender.identity_id.clone();
+                let sname = sender.display_name.clone();
+                if !mid.is_empty() && !new_text.is_empty() && media_payload(&new_text).is_none() {
+                    set_contacts.update(|list| {
+                        for c in list.iter_mut() {
+                            let hit = if gname.is_empty() {
+                                c.bundle.identity_id == sid && c.group_name.is_none()
+                            } else {
+                                c.group_name.as_deref() == Some(gname.as_str())
+                            };
+                            if !hit {
+                                continue;
+                            }
+                            for m in c.messages.iter_mut() {
+                                if m.id == mid && !m.mine {
+                                    m.text = if gname.is_empty() {
+                                        new_text.clone()
+                                    } else {
+                                        format!("{sname}: {new_text}")
+                                    };
+                                    m.edited = true;
+                                }
+                            }
+                        }
+                        save_contacts(list);
+                    });
+                }
+                return;
+            }
             if let Some(r) = v.get("reaction") {
                 let mid = r
                     .get("mid")
@@ -276,6 +325,11 @@ pub fn handle_incoming(
                 return;
             }
         }
+        let msg_view_once = parsed
+            .as_ref()
+            .and_then(|v| v.get("view_once"))
+            .and_then(|t| t.as_bool())
+            .unwrap_or(false);
         let sent_ts = parsed
             .as_ref()
             .and_then(|v| v.get("sent_ts"))
@@ -367,6 +421,10 @@ pub fn handle_incoming(
                         reply_to: String::new(),
                         pending: false,
                         failed: false,
+                        edited: false,
+                        view_once: msg_view_once,
+                        viewed: false,
+                        sender_id: sender.identity_id.clone(),
                     });
                     if !group_open {
                         c.unread += 1;
@@ -387,6 +445,10 @@ pub fn handle_incoming(
                             reply_to: String::new(),
                             pending: false,
                             failed: false,
+                            edited: false,
+                            view_once: msg_view_once,
+                            viewed: false,
+                            sender_id: sender.identity_id.clone(),
                         }],
                         unread: 1,
                         group_name: Some(gname),
@@ -407,7 +469,7 @@ pub fn handle_incoming(
                 }
                 save_contacts(list);
             });
-            notify(&sender.display_name, &text);
+            notify(&sender.display_name, &preview_text(&text));
             return;
         }
         // v27: unseen never expires (see group path).
@@ -418,7 +480,7 @@ pub fn handle_incoming(
         let recv_seen = if open_now { now_ms() } else { 0.0 };
         let recv_expire = seen_expire_at(recv_seen, recv_timer);
         if !open_now {
-            notify(&sender.display_name, &text);
+            notify(&sender.display_name, &preview_text(&text));
         }
         if !mid.is_empty() {
             let identity = identity.clone();
@@ -457,13 +519,17 @@ pub fn handle_incoming(
                     reply_to: reply_to.clone(),
                     pending: false,
                     failed: false,
+                    edited: false,
+                    view_once: msg_view_once,
+                    viewed: false,
+                    sender_id: sender.identity_id.clone(),
                 });
                 if !open_now {
                     c.unread += 1;
                 }
             } else {
                 list.push(Contact {
-                    bundle: sender,
+                    bundle: sender.clone(),
                     messages: vec![ChatMsg {
                         timer_secs: recv_timer,
                         expire_at: recv_expire,
@@ -477,6 +543,10 @@ pub fn handle_incoming(
                         reply_to: reply_to.clone(),
                         pending: false,
                         failed: false,
+                        edited: false,
+                        view_once: msg_view_once,
+                        viewed: false,
+                        sender_id: sender.identity_id.clone(),
                     }],
                     unread: 1,
                     group_name: None,
@@ -622,7 +692,7 @@ pub fn view_avatar() {
       o.style.cssText='position:fixed;inset:0;z-index:200;background:rgba(3,4,10,.96);display:grid;place-items:center';
       o.innerHTML=src&&src.startsWith('data:')
         ? '<img style="max-width:100vw;max-height:100dvh;object-fit:contain">'
-        : '<div style="font-size:160px">🌙</div>';
+        : '<div style="font-size:160px;color:#e8c476">&#9790;</div>';
       if(src&&src.startsWith('data:'))o.querySelector('img').src=src;
       const x=document.createElement('button');x.textContent='✕';
       x.style.cssText='position:absolute;top:calc(14px + env(safe-area-inset-top));right:16px;width:44px;height:44px;border-radius:50%;background:rgba(28,36,68,.9);color:#fff;border:1px solid rgba(255,255,255,.2);font-size:18px';

@@ -1,6 +1,6 @@
 //! Onboarding: sign-up, recovery-word save/verify, log-in.
 
-use crate::components::EditField;
+use crate::components::{line_icon, EditField};
 use leptos::prelude::*;
 use nocturne_applogic::state::*;
 use nocturne_coreclient::Identity;
@@ -16,7 +16,7 @@ pub(crate) fn Onboarding() -> impl IntoView {
     view! {
         <div class="app onboarding">
             <div class="onboard-card">
-                <div style="font-size:64px;text-align:center">"🌙"</div>
+                <div class="empty-icon gold big" style="margin:0 auto">{line_icon("moon")}</div>
                 <h1 style="text-align:center;margin:6px 0">"Nocturne"</h1>
                 <p class="sub" style="text-align:center;white-space:normal">"Privacy-first, post-quantum messaging. No phone, no email."</p>
                 {move || match mode.get().as_str() {
@@ -40,7 +40,7 @@ pub(crate) fn Onboarding() -> impl IntoView {
                         <p class="sub" style="white-space:normal;color:#ff9a9a">{move || error.get()}</p>
                     </div> }.into_any(),
                     "saved" => view! { <div>
-                        <h3>"🔑 Save your 24 recovery words"</h3>
+                        <h3 class="icon-head">{line_icon("key")}" Save your 24 recovery words"</h3>
                         <p class="sub" style="white-space:normal">"Write these 24 words in order, offline. They are the only way to log back in — anyone with them IS you."</p>
                         <div class="word-grid">
                             {move || new_key.get().split_whitespace().enumerate().map(|(i,w)| view! {
@@ -50,7 +50,7 @@ pub(crate) fn Onboarding() -> impl IntoView {
                         <button class="ghost" style="width:100%;margin-top:8px" on:click=move |_| {
                             let key = new_key.get_untracked();
                             let _ = js_sys::eval(&format!("navigator.clipboard&&navigator.clipboard.writeText({key:?})"));
-                        }>"📋 Copy 24 words"</button>
+                        }>{line_icon("copy")}" Copy 24 words"</button>
                         <button style="width:100%;margin-top:8px" on:click=move |_| set_mode.set("verify".into())>"I've saved them — verify"</button>
                     </div> }.into_any(),
                     "verify" => view! { <div>

@@ -35,6 +35,8 @@ pub(crate) fn Composer(ui: Ui) -> impl IntoView {
         set_reply_quote,
         reply_author,
         set_reply_author,
+        editing_idx,
+        set_editing_idx,
         send_store,
         load_gstickers_composer,
         ..
@@ -44,7 +46,22 @@ pub(crate) fn Composer(ui: Ui) -> impl IntoView {
                     class:replying=move || !reply_quote.get().is_empty()
                     class:has-draft=move || !draft.get().trim().is_empty()
                     class:voice-active=move || voice_state.get() != "idle">
-                    {move || (!reply_quote.get().is_empty() && voice_state.get() == "idle").then(|| view! {
+                    {move || (editing_idx.get().is_some() && voice_state.get() == "idle").then(|| view! {
+                        <div class="reply-card-head">
+                            <div class="reply-card-text">
+                                <div class="reply-card-title">"Editing message"</div>
+                                <div class="reply-card-quote">"Tap send to save your edit"</div>
+                            </div>
+                            <button class="reply-card-close" aria-label="Cancel edit"
+                                on:pointerdown=move |ev| ev.prevent_default()
+                                on:click=move |_| {
+                                    set_editing_idx.set(None);
+                                    set_draft.set(String::new());
+                                    let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e)e.textContent='';");
+                                }>"✕"</button>
+                        </div>
+                    })}
+                    {move || (!reply_quote.get().is_empty() && editing_idx.get().is_none() && voice_state.get() == "idle").then(|| view! {
                         <div class="reply-card-head">
                             <div class="reply-card-text">
                                 <div class="reply-card-title">"Replying to "{reply_author.get()}</div>

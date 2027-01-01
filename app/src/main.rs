@@ -155,6 +155,8 @@ fn App() -> impl IntoView {
     let (reply_quote, set_reply_quote) = signal(String::new());
     let (reply_author, set_reply_author) = signal(String::new());
     let (forward_text, set_forward_text) = signal(String::new());
+    let (editing_idx, set_editing_idx) = signal(Option::<usize>::None);
+    let (view_once_next, set_view_once_next) = signal(false);
     let (touch_x, set_touch_x) = signal(0.0f64);
     let (touch_y, set_touch_y) = signal(0.0f64);
     let (row_touch, set_row_touch) = signal((0.0f64, 0.0f64));
@@ -561,6 +563,48 @@ fn App() -> impl IntoView {
             if text.is_empty() {
                 return;
             }
+            // v54 message edit: update own bubble + sync an edit
+            // payload to the other side (Signal-style, text only).
+            if let Some(edit_idx) = editing_idx.get_untracked() {
+                set_editing_idx.set(None);
+                set_draft.set(String::new());
+                let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e){e.textContent='';e.focus();}");
+                let Some(contact) = contacts
+                    .get_untracked()
+                    .get(active.get_untracked())
+                    .cloned()
+                else {
+                    return;
+                };
+                let mut edit_mid = String::new();
+                set_contacts.update(|list| {
+                    if let Some(c) = list.get_mut(active.get_untracked()) {
+                        if let Some(m) = c.messages.get_mut(edit_idx) {
+                            if m.mine && media_payload(&m.text).is_none() {
+                                m.text = text.clone();
+                                m.edited = true;
+                                edit_mid = m.id.clone();
+                            }
+                        }
+                    }
+                    save_contacts(list);
+                });
+                if !edit_mid.is_empty() && !contact.note_to_self {
+                    let identity = identity.clone();
+                    let payload = serde_json::json!({"edit": {"mid": edit_mid, "text": text, "group": contact.group_name.clone().unwrap_or_default()}}).to_string();
+                    spawn_local(async move {
+                        if contact.group_name.is_some() {
+                            for member in &contact.members {
+                                send_one(&identity, member, &payload).await;
+                            }
+                        } else {
+                            send_one(&identity, &contact.bundle, &payload).await;
+                        }
+                    });
+                }
+                set_notice.set("Message edited".into());
+                return;
+            }
             // Guard against double-tap / Enter+click duplicates.
             let (last_text, last_ts) = sending_guard.get_untracked();
             if media_payload(&text).is_none() && last_text == text && now_ms() - last_ts < 900.0 {
@@ -578,6 +622,16 @@ fn App() -> impl IntoView {
             set_draft.set(String::new());
             let _ = js_sys::eval("var e=document.getElementById('composer-input');if(e){e.textContent='';e.focus();}");
             let mid = new_msg_id();
+            // v54 view-once: armed from the attach menu, applies
+            // to the next photo/GIF only, then disarms.
+            let is_view_once = view_once_next.get_untracked()
+                && matches!(
+                    media_payload(&text).map(|(k, _, _)| k),
+                    Some("image") | Some("gif")
+                );
+            if is_view_once {
+                set_view_once_next.set(false);
+            }
             let reply_to = preview_text(&reply_quote.get_untracked());
             set_reply_quote.set(String::new());
             set_reply_author.set(String::new());
@@ -607,6 +661,10 @@ fn App() -> impl IntoView {
                 reply_to: reply_to.clone(),
                 pending: !contact.note_to_self,
                 failed: false,
+                edited: false,
+                view_once: is_view_once,
+                viewed: false,
+                sender_id: String::new(),
             };
             {
                 let mid2 = mid.clone();
@@ -669,6 +727,7 @@ fn App() -> impl IntoView {
                         "timer_secs": contact.disappear_secs,
                         "timer_from": contact.disappear_from,
                         "timer_mode": "seen",
+                        "view_once": is_view_once,
                     })
                     .to_string();
                     // Members concurrently, not one-after-another.
@@ -697,7 +756,7 @@ fn App() -> impl IntoView {
                     fail("No prekeys left for them — ask them to open Nocturne. Your message is back in the box.".into());
                     return;
                 };
-                let payload = serde_json::json!({"mid": mid, "text": text, "reply_to": reply_to, "sent_ts": now_ms(), "timer_secs": contact.disappear_secs, "timer_from": contact.disappear_from, "timer_mode": "seen"}).to_string();
+                let payload = serde_json::json!({"mid": mid, "text": text, "reply_to": reply_to, "sent_ts": now_ms(), "timer_secs": contact.disappear_secs, "timer_from": contact.disappear_from, "timer_mode": "seen", "view_once": is_view_once}).to_string();
                 let mut bundle = contact.bundle.clone();
                 if encrypt_to_prekey(&identity, &bundle, &prekey, &payload).is_err() {
                     if let Ok(resp) = Request::get(&format!(
@@ -1047,6 +1106,10 @@ fn App() -> impl IntoView {
         set_reply_quote,
         reply_author,
         set_reply_author,
+        editing_idx,
+        set_editing_idx,
+        view_once_next,
+        set_view_once_next,
         forward_text,
         set_forward_text,
         touch_x,
