@@ -54,63 +54,57 @@ try{
 document.addEventListener('load',function(e){
   if(e.target&&e.target.closest&&e.target.closest('#msgs'))pinSoon();
 },true);
-// v43 keyboard handling (Popeye iPhone standalone, circled
-// screenshots): header gone kb-up, black band behind accessory,
-// accessory lingering/overlapping on close. Root cause: on iOS
-// standalone innerHeight SHRINKS with the keyboard, so the v40
-// kb = innerHeight - vv.height computed ~0: no pan compensation
-// (iOS panned header off top), wallpaper ended at composer
-// (black below), and blur-on-close never fired.
-// Fix: baseline = tallest layout height seen (keyboard closed).
-// shrink = baseline - vv.height (keyboard+accessory). .app
-// top = vv.offsetTop (pan compensation, header visual top = 0),
-// height stays baseline/100dvh so wallpaper paints behind the
-// composer AND accessory region. Composer bottom = shrink, so
-// it rides directly above the accessory pill and descends with
-// it on close (no held inset = no black void). When shrink
-// returns to ~0 after being open while still focused, blur:
-// accessory pill gone when closed, never overlaps composer.
-var vvSettle=0,vvRaf=0,kbWasOpen=false,baseH=0,peakShrink=0,prevShrink=0,kbPoll=0;
-function resetKb(){kbWasOpen=false;peakShrink=0;prevShrink=0;clearInterval(kbPoll);kbPoll=0;var d=document.documentElement.style;d.setProperty('--kb','0px');d.setProperty('--vv-top','0px');if(window.scrollY)window.scrollTo(0,0);}
-function dismissKb(){var a=document.activeElement;if(a&&a.blur)a.blur();resetKb();}
+// v56 keyboard geometry — ONE source of truth (Popeye v55
+// screenshots: composer clipped at bottom kb-closed, latest
+// msg hidden under composer/accessory kb-up, black band behind
+// accessory). Old system stacked three offsets (.app height =
+// tallest baseline, composer bottom = --kb shrink, #msgs
+// padding += --kb): baseline could exceed the real viewport
+// (clipping), and flex scroll padding-bottom is dropped by
+// WebKit so latest hid under the composer.
+// Now: .app exactly fills the visual viewport
+// (top = vv.offsetTop, height = vv.height). Composer sits at
+// app bottom = directly above accessory/keyboard, fully
+// visible kb-closed. #msgs gets a real ::after spacer (not
+// padding) so latest always scrolls clear of the composer.
+// Page background mirrors the open chat wallpaper, so the
+// strip iOS paints behind the accessory pill is the chat
+// itself, never a black band (no background, like Muse).
+var kbWasOpen=false,baseH=0,peakShrink=0,prevShrink=0,kbPoll=0;
 function editableFocused(){
   var a=document.activeElement;
   return !!(a&&(a.isContentEditable||a.tagName==='INPUT'||a.tagName==='TEXTAREA'));
 }
+function syncPageBg(){
+  var cs=document.querySelector('.chat-screen:not(.hidden)');
+  var bg=cs&&cs.style?cs.style.background:'';
+  var d=document.documentElement.style;
+  if(bg){if(d.getPropertyValue('--page-bg')!==bg)d.setProperty('--page-bg',bg);}
+  else if(d.getPropertyValue('--page-bg'))d.removeProperty('--page-bg');
+}
+function dismissKb(){var a=document.activeElement;if(a&&a.blur)a.blur();kbWasOpen=false;peakShrink=0;prevShrink=0;}
 function applyVv(){
-  (function(){
-    var vv=window.visualViewport;
-    if(!vv)return;
-    var zoomed=vv.scale&&vv.scale>1.01;
-    // Baseline only grows from closed-keyboard heights: current
-    // innerHeight when unfocused, and vv bottom in layout coords.
-    if(!editableFocused()){if(Math.abs(window.innerHeight-baseH)>140)baseH=window.innerHeight;baseH=Math.max(baseH,window.innerHeight);}
-    baseH=Math.max(baseH,Math.round(vv.offsetTop+vv.height));
-    if(!baseH)baseH=window.innerHeight;
-    var shrink=zoomed?0:Math.max(0,Math.round(baseH-vv.height));
-    // v44 close path: accessory-only remainder keeps shrink>40
-    // after dismiss, so v43 blur never fired (pill lingered over
-    // black void). Detect FALLING shrink from a real keyboard
-    // peak, or shrink collapsing under accessory height.
-    if(editableFocused()&&shrink>200){kbWasOpen=true;peakShrink=Math.max(peakShrink,shrink);}
-    var falling=kbWasOpen&&peakShrink>200&&shrink<peakShrink-70&&shrink<240&&shrink<=prevShrink+2;
-    var collapsed=kbWasOpen&&shrink<120; // accessory-only remainder; smaller keyboards must not blur
-    if((falling||collapsed)&&editableFocused()){dismissKb();return;}
-    prevShrink=shrink;
-    var open=shrink>40&&editableFocused();
-    if(!editableFocused()){resetKb();}
-    var eff=open?Math.min(shrink,Math.round(baseH*0.6)):0; // v45 clamp: composer can never reach top
-    var top=open?Math.max(0,Math.round(vv.offsetTop)):0;
-    var ds=document.documentElement.style;
-    if(ds.getPropertyValue('--kb')!==eff+'px')ds.setProperty('--kb',eff+'px');
-    if(ds.getPropertyValue('--vv-top')!==top+'px')ds.setProperty('--vv-top',top+'px');
-    if(ds.getPropertyValue('--base-h')!==baseH+'px')ds.setProperty('--base-h',baseH+'px');
-    clearTimeout(vvSettle);
-    vvSettle=setTimeout(function(){
-      var ae=document.activeElement;
-      if(ae&&ae.closest&&ae.closest('#composer'))pinSoon();
-    },250);
-  })();
+  var vv=window.visualViewport;
+  if(!vv)return;
+  var zoomed=vv.scale&&vv.scale>1.01;
+  if(!editableFocused())baseH=Math.max(baseH,Math.round(vv.height));
+  if(!baseH)baseH=Math.round(vv.height);
+  var shrink=zoomed?0:Math.max(0,Math.round(baseH-vv.height));
+  if(editableFocused()&&shrink>200){kbWasOpen=true;peakShrink=Math.max(peakShrink,shrink);}
+  var falling=kbWasOpen&&peakShrink>200&&shrink<peakShrink-70&&shrink<240&&shrink<=prevShrink+2;
+  var collapsed=kbWasOpen&&shrink<120;
+  if((falling||collapsed)&&editableFocused())dismissKb();
+  prevShrink=shrink;
+  var open=shrink>40&&editableFocused();
+  document.body.classList.toggle('kb-open',open);
+  var ds=document.documentElement.style;
+  var h=Math.round(vv.height)+'px',top=Math.round(vv.offsetTop)+'px';
+  if(ds.getPropertyValue('--app-h')!==h)ds.setProperty('--app-h',h);
+  if(ds.getPropertyValue('--vv-top')!==top)ds.setProperty('--vv-top',top);
+  if(window.scrollY)window.scrollTo(0,0);
+  syncPageBg();
+  if(open)pinSoon();
+  if(!editableFocused()&&shrink<40&&kbPoll){clearInterval(kbPoll);kbPoll=0;}
 }
 if(window.visualViewport){
   window.visualViewport.addEventListener('resize',applyVv);
@@ -127,16 +121,7 @@ document.addEventListener('touchmove',function(e){
   var t=e.target;
   if(dy>70&&t&&t.closest&&t.closest('#msgs')){touchY0=null;dismissKb();}
 },{passive:true});
-document.addEventListener('focusout',function(){
-  setTimeout(function(){
-    var ae=document.activeElement;
-    if(!ae||!ae.closest||!ae.closest('[contenteditable="true"]')){
-      kbWasOpen=false;clearInterval(kbPoll);kbPoll=0;
-      document.documentElement.style.setProperty('--kb','0px');
-      document.documentElement.style.setProperty('--vv-top','0px');
-    }
-  },50);
-},true);
+document.addEventListener('focusout',function(){setTimeout(applyVv,50);},true);
 // Voice hold: kill iOS magnifier/callout/selection on the
 // non-editable controls only (v26: never inside an editable).
 function inEditable(e){return e.target&&e.target.closest&&e.target.closest('.composer-edit,.edit-field,[contenteditable="true"]');}
@@ -157,7 +142,7 @@ function rect(sel){
 }
 function debugText(){
   var vv=window.visualViewport,lines=[];
-  lines.push('NOCTURNE DEBUG build v55 (tap to close)');
+  lines.push('NOCTURNE DEBUG build v56 (tap to close)');
   lines.push('standalone='+document.documentElement.classList.contains('is-standalone'));
   lines.push('inner='+window.innerWidth+'x'+window.innerHeight+' dpr='+window.devicePixelRatio);
   lines.push('docClient='+document.documentElement.clientWidth+'x'+document.documentElement.clientHeight);
@@ -167,7 +152,7 @@ function debugText(){
   lines.push('scrollY='+Math.round(window.scrollY||0));
   var ae=document.activeElement;
   lines.push('focus='+(ae?(ae.id||ae.className||ae.tagName):'none'));
-  try{var cs2=getComputedStyle(document.documentElement);lines.push('--kb='+cs2.getPropertyValue('--kb')+' --vv-top='+cs2.getPropertyValue('--vv-top')+' --base-h='+cs2.getPropertyValue('--base-h'));}catch(_){}
+  try{var cs2=getComputedStyle(document.documentElement);lines.push('--app-h='+cs2.getPropertyValue('--app-h')+' --vv-top='+cs2.getPropertyValue('--vv-top')+' kbOpen='+document.body.classList.contains('kb-open'));}catch(_){}
   lines.push(rect('.app'));
   lines.push(rect('.chat-topbar'));
   lines.push(rect('#composer'));
