@@ -188,6 +188,7 @@ pub async fn run() {
         .route("/v1/bundles", post(post_bundle))
         .route("/v1/bundles/{identity_id}", get(get_bundle))
         .route("/v1/invite/{code}", get(get_invite))
+        .route("/v1/invite/{code}/ack", post(post_invite_ack))
         .route("/v1/invites/new", post(post_invite_new))
         .route("/v1/prekeys", post(post_prekeys))
         .route("/v1/prekeys/{identity_id}", get(get_prekey))

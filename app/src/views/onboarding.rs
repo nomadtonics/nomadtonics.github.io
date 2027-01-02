@@ -19,6 +19,9 @@ pub(crate) fn Onboarding() -> impl IntoView {
                 <div class="empty-icon gold big" style="margin:0 auto">{line_icon("moon")}</div>
                 <h1 style="text-align:center;margin:6px 0">"Nocturne"</h1>
                 <p class="sub" style="text-align:center;white-space:normal">"Privacy-first, post-quantum messaging. No phone, no email."</p>
+                {get("nocturne.rust.pending_invite").filter(|c| !c.is_empty()).map(|_| view! {
+                    <p class="sub" style="text-align:center;white-space:normal;color:#e8c476">"You've been invited 🎉 Sign up (or log in) and you'll be connected to your friend automatically."</p>
+                })}
                 {move || match mode.get().as_str() {
                     "signup" => view! { <div>
                         <label class="sub">"Display name"</label>

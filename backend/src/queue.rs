@@ -173,10 +173,13 @@ pub(crate) async fn get_invite(
         return rate_limited();
     }
     let normalized = code.trim().to_uppercase().replace("NOCTURNE-", "");
-    // One-time invite: consumed on first resolve.
-    if let Some(id) = inner.invites.remove(&format!("once:{normalized}")) {
-        persist(&inner);
-        return match inner.bundles.get(&id) {
+    // Resolving does NOT consume a one-time invite (v57): the
+    // inviter tapping their own link, a link preview, or a failed
+    // add used to burn the code before the friend could join. The
+    // friend's app acks via POST /v1/invite/{code}/ack once the
+    // contact is actually added, and only then is it consumed.
+    if let Some(id) = inner.invites.get(&format!("once:{normalized}")) {
+        return match inner.bundles.get(id) {
             Some(bundle) => Json(json!({"bundle": bundle})).into_response(),
             None => (
                 StatusCode::NOT_FOUND,
@@ -197,6 +200,37 @@ pub(crate) async fn get_invite(
         )
             .into_response(),
     }
+}
+
+pub(crate) async fn post_invite_ack(
+    State(state): State<Shared>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+) -> Response {
+    if code.len() > 64 {
+        return error("invalid code");
+    }
+    let mut inner = state.lock().unwrap();
+    if !rate_ok(
+        &mut inner,
+        format!("write:{}", client_ip(&headers, &addr)),
+        120,
+        Duration::from_secs(60),
+    ) {
+        return rate_limited();
+    }
+    let normalized = code.trim().to_uppercase().replace("NOCTURNE-", "");
+    // Consume the one-time invite now that the friend has joined.
+    // Idempotent: acking an unknown/consumed code is still ok.
+    if inner
+        .invites
+        .remove(&format!("once:{normalized}"))
+        .is_some()
+    {
+        persist(&inner);
+    }
+    Json(json!({"ok": true})).into_response()
 }
 
 pub(crate) async fn get_bundle(

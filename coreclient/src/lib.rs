@@ -922,8 +922,70 @@ pub fn disappearing_expired(
     }
 }
 
+/// Extract a short invite code (XXXX-XXXX) from whatever a friend
+/// pastes: the bare code, "nocturne-XXXX-XXXX", the full invite
+/// link, or the whole share message. Joining must not fail because
+/// someone pasted the sentence around the code.
+pub fn extract_invite_code(raw: &str) -> Option<String> {
+    const ALPHABET: &str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    let upper = raw.to_uppercase();
+    let fmt = |c: &str| format!("{}-{}", &c[..4], &c[4..]);
+    // After a NOCTURNE marker (code or ?invite=nocturne-... link):
+    // collect the next 8 alphabet chars, skipping separators.
+    if let Some(pos) = upper.rfind("NOCTURNE") {
+        let rest = &upper[pos + "NOCTURNE".len()..];
+        let code: String = rest
+            .chars()
+            .take_while(|c| ALPHABET.contains(*c) || matches!(c, '-' | ' ' | '='))
+            .filter(|c| ALPHABET.contains(*c))
+            .take(8)
+            .collect();
+        if code.len() == 8 {
+            return Some(fmt(&code));
+        }
+    }
+    // Bare XXXX-XXXX / XXXX XXXX anywhere in the text.
+    let chars: Vec<char> = upper.chars().collect();
+    for i in 0..chars.len().saturating_sub(8) {
+        let w = &chars[i..i + 9];
+        if (w[4] == '-' || w[4] == ' ')
+            && w.iter()
+                .enumerate()
+                .all(|(j, c)| j == 4 || ALPHABET.contains(*c))
+        {
+            let code: String = w.iter().filter(|c| ALPHABET.contains(**c)).collect();
+            return Some(fmt(&code));
+        }
+    }
+    // Exactly 8 alphabet chars and nothing else.
+    let trimmed: String = upper.chars().filter(|c| ALPHABET.contains(*c)).collect();
+    if trimmed.len() == 8 && upper.trim().len() == 8 {
+        return Some(fmt(&trimmed));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn invite_code_extracts_from_link_share_text_and_bare() {
+        let want = Some("D2SE-H2HJ".to_string());
+        assert_eq!(extract_invite_code("nocturne-D2SE-H2HJ"), want);
+        assert_eq!(extract_invite_code("  nocturne-d2se-h2hj "), want);
+        assert_eq!(
+            extract_invite_code("https://nocturne-hv4p.onrender.com/?invite=nocturne-D2SE-H2HJ"),
+            want
+        );
+        assert_eq!(
+            extract_invite_code("Join me on Nocturne — private messaging. Your one-time invite code: nocturne-D2SE-H2HJ"),
+            want
+        );
+        assert_eq!(extract_invite_code("D2SE-H2HJ"), want);
+        assert_eq!(extract_invite_code("D2SEH2HJ"), want);
+        assert_eq!(extract_invite_code("hello there friend"), None);
+        assert_eq!(extract_invite_code(""), None);
+    }
+
     use super::*;
 
     #[test]

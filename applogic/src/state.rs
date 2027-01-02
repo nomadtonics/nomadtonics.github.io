@@ -357,6 +357,11 @@ pub fn set(key: &str, value: &str) {
         let _ = s.set_item(key, value);
     }
 }
+pub fn remove(key: &str) {
+    if let Some(s) = storage() {
+        let _ = s.remove_item(key);
+    }
+}
 
 /// Persisted string lists (sticker recents/favourites/custom).
 pub fn load_string_list(key: &str) -> Vec<String> {

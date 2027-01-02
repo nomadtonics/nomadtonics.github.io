@@ -124,12 +124,17 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                             spawn_local(async move {
                                 let identity = load_identity();
                                 let body = serde_json::json!({"identity_id": identity.id()});
+                                let mut made = false;
                                 if let Some(resp) = signed_post(&identity, "/v1/invites/new", &body).await {
                                     if let Ok(data) = resp.json::<serde_json::Value>().await {
                                         if let Some(code) = data.get("invite_code").and_then(|v| v.as_str()) {
                                             set_fresh_invite.set(format!("nocturne-{code}"));
+                                            made = true;
                                         }
                                     }
+                                }
+                                if !made {
+                                    set_notice.set("Could not create an invite — relay may be waking up; wait a few seconds and try again.".into());
                                 }
                             });
                         }
@@ -338,7 +343,7 @@ pub(crate) fn Settings(ui: Ui) -> impl IntoView {
                 <div class="settings-page" class:hidden=move || profile_page.get() != "about">
                     <div class="card info-card">
                     <p class="sub">"Nocturne — privacy-first, post-quantum messaging. Pure Rust: Leptos UI, Axum relay, ML-KEM-768 + X25519. No phone, no email, no accounts."</p>
-                    <p class="sub">"Version 0.4.0 · build v56 · prototype, unaudited."</p>
+                    <p class="sub">"Version 0.4.0 · build v57 · prototype, unaudited."</p>
                     </div>
                     <div class="group-label">"Help"</div>
                     <div class="card info-card">

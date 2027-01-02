@@ -12,7 +12,8 @@ use gloo_net::websocket::{futures::WebSocket, Message};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use nocturne_coreclient::{
-    disappearing_expired, encrypt_to_prekey, seen_expire_at, Identity, PrekeyPublic, PublicBundle,
+    disappearing_expired, encrypt_to_prekey, extract_invite_code, seen_expire_at, Identity,
+    PrekeyPublic, PublicBundle,
 };
 use std::rc::Rc;
 
@@ -31,6 +32,22 @@ use views::sheets::Sheets;
 
 #[component]
 fn App() -> impl IntoView {
+    // Invite link (?invite=nocturne-XXXX-XXXX): persist it BEFORE
+    // anything else, so it survives sign-up, log-in and reloads.
+    // A friend opening the link must land connected to the inviter,
+    // not on an empty chat list with the code buried in a sheet.
+    if let Some(search) = web_sys::window().and_then(|w| w.location().search().ok()) {
+        if let Some(code) = search
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("invite="))
+        {
+            if let Some(code) = extract_invite_code(code) {
+                set("nocturne.rust.pending_invite", &format!("nocturne-{code}"));
+            }
+        }
+    }
+    let pending_invite = get("nocturne.rust.pending_invite").unwrap_or_default();
     // First launch: sign up or log in before entering the app.
     let has_identity = get("nocturne.rust.identity")
         .map(|saved| Identity::import_secret(&saved).is_ok())
@@ -63,16 +80,7 @@ fn App() -> impl IntoView {
     });
     let (active, set_active) = signal(0usize);
     let (draft, set_draft) = signal(String::new());
-    let (invite_in, set_invite_in) = signal(String::new());
-    if let Some(search) = web_sys::window().and_then(|w| w.location().search().ok()) {
-        if let Some(code) = search
-            .trim_start_matches('?')
-            .split('&')
-            .find_map(|kv| kv.strip_prefix("invite="))
-        {
-            set_invite_in.set(code.to_string());
-        }
-    }
+    let (invite_in, set_invite_in) = signal(pending_invite.clone());
     let (status, set_status) = signal("connecting…".to_string());
     let (notice, set_notice) = signal(String::new());
     let (avatar, set_avatar) = signal(
@@ -85,7 +93,7 @@ fn App() -> impl IntoView {
     let (_recovery_in, _set_recovery_in) = signal(String::new());
     let (group_name_in, set_group_name_in) = signal(String::new());
     let (tab, set_tab) = signal("chats".to_string());
-    let (show_new, set_show_new) = signal(false);
+    let (show_new, set_show_new) = signal(!pending_invite.is_empty());
     let (in_chat, set_in_chat) = signal(false);
     let (search, set_search) = signal(String::new());
     let (show_options, set_show_options) = signal(false);
@@ -435,8 +443,15 @@ fn App() -> impl IntoView {
         let raw = invite_in.get_untracked();
         let trimmed = raw.trim().to_string();
         if !trimmed.starts_with("nocturne-pq1.") {
-            // Short invite: nocturne-XXXX-XXXX resolved via relay.
-            let code = trimmed.trim_start_matches("nocturne-").to_uppercase();
+            // Short invite resolved via relay. Accept the bare code,
+            // the full link, or the whole share message pasted in.
+            let Some(code) = extract_invite_code(&trimmed) else {
+                set_notice.set(
+                    "That does not contain an invite code — it looks like nocturne-XXXX-XXXX."
+                        .into(),
+                );
+                return;
+            };
             spawn_local(async move {
                 let url = format!("{}/v1/invite/{code}", relay());
                 match Request::get(&url).send().await {
@@ -446,7 +461,13 @@ fn App() -> impl IntoView {
                         });
                         match bundle {
                             Some(bundle) if bundle.identity_id == my_id => {
-                                set_notice.set("That is your own invite — this browser is already logged in as that account. Open Nocturne in a different browser/profile (or log out) for the friend side.".into());
+                                // Own invite: clear pending but do NOT
+                                // ack — the code stays alive for the
+                                // friend it was made for.
+                                remove("nocturne.rust.pending_invite");
+                                set_invite_in.set(String::new());
+                                set_show_new.set(false);
+                                set_notice.set("That is your own invite — send it to your friend; it still works for them.".into());
                             }
                             Some(bundle) if bundle.verify().is_ok() => {
                                 set_contacts.update(|list| {
@@ -485,12 +506,19 @@ fn App() -> impl IntoView {
                                 set_active.set(0);
                                 set_search.set(String::new());
                                 set_invite_in.set(String::new());
+                                remove("nocturne.rust.pending_invite");
                                 set_notice.set("Contact added ✓".into());
                                 set_show_new.set(false);
                                 set_tab.set("chats".into());
                                 set_in_chat.set(true);
+                                // Joined: consume the one-time invite.
+                                let ack_url = format!("{}/v1/invite/{code}/ack", relay());
+                                spawn_local(async move {
+                                    let _ = Request::post(&ack_url).send().await;
+                                });
                             }
-                            _ => set_notice.set("Invite not found or signature invalid.".into()),
+                            _ => set_notice
+                                .set("Invite not found — ask your friend for a fresh code.".into()),
                         }
                     }
                     Err(_) => set_notice.set("Could not reach relay.".into()),
@@ -555,6 +583,14 @@ fn App() -> impl IntoView {
         set_tab.set("chats".into());
         set_in_chat.set(true);
     };
+
+    // Pending invite from a link: join automatically on entry
+    // (fresh sign-up, log-in, or already logged in). The New
+    // message sheet is open underneath, so a failure is visible
+    // with the code filled in instead of silently doing nothing.
+    if !pending_invite.is_empty() {
+        add_contact(());
+    }
 
     let send = {
         let identity = identity.clone();
